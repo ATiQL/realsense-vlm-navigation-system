@@ -80,7 +80,7 @@
     {
       "record_schema": "hdsg.request_catalogue.v1",
       "path": "../config/hdsg_request_catalogue.v1.json",
-      "sha256": "895d435e564abc550716482cab6cb990109a6f70265c4c47a1be87f84f5f7c4b"
+      "sha256": "10dfb0e79bcbd1524ebc3499c46739283f07e3eae1f25bde48499b19408a8af1"
     }
   ]
 }

@@ -79,15 +79,17 @@ class TheClientRaisesTheseTypes(unittest.TestCase):
         system = "s"
         temperature = 0.2
         top_p = 0.9
-        max_tokens = 64
         _user_txt_for_payload = "text"
 
     def test_a_missing_constraint_raises_the_named_type(self):
         import numpy as np
 
         with self.assertRaises(hdsg.ConstraintUnavailable):
+            # `max_tokens` is passed because it has no default since 25 August 2026. It fell back
+            # to `--max_tokens`, an option that was the budget for nothing.
             client._build_payload_from_image_array(
-                np.zeros((8, 8, 3), dtype=np.uint8), "jpeg", 70, self.Args(), grammar=None)
+                np.zeros((8, 8, 3), dtype=np.uint8), "jpeg", 70, self.Args(),
+                max_tokens=64, grammar=None)
 
     def test_a_request_timeout_is_re_raised_as_the_named_type(self):
         original = client._VLM_SESSION.post

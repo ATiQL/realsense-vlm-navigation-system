@@ -164,7 +164,11 @@ def build_text_chat_payload(model: str, system: str, text: str, grammar: str,
 def _build_payload_from_image_array(img_bgr: np.ndarray, fmt: str, quality: int,
                                     args, *, system: Optional[str] = None,
                                     unconstrained: bool = False,
-                                    max_tokens: Optional[int] = None,
+                                    # No default. It fell back to `--max_tokens`, an option that was
+                                    # the budget for nothing and was removed on 25 August 2026, and
+                                    # a budget silently defaulting to something is how the two arms
+                                    # of the comparison came to have different room to answer in.
+                                    max_tokens: int,
                                     grammar: Optional[str] = None) -> tuple[dict, str]:
     """Encode image with requested format/quality and build chat payload.
     Returns (payload, desc) where desc is a short string for logging.
@@ -182,7 +186,7 @@ def _build_payload_from_image_array(img_bgr: np.ndarray, fmt: str, quality: int,
         mime=mime,
         temperature=args.temperature,
         top_p=args.top_p,
-        max_tokens=int(max_tokens) if max_tokens else args.max_tokens,
+        max_tokens=int(max_tokens),
     )
     if unconstrained:
         return payload, f"{fmt}/q{quality} unconstrained"
@@ -366,7 +370,7 @@ def _image_transform(encoding: str, jpeg_quality: int, longest_side_px: int) -> 
 
 def _call_vlm_with_fallbacks(endpoint: str, base_img: np.ndarray, args, *,
                              system: Optional[str] = None, unconstrained: bool = False,
-                             max_tokens: Optional[int] = None,
+                             max_tokens: int,
                              grammar: Optional[str] = None,
                              timeout_s: Optional[float] = None) -> tuple[str, dict]:
     """Try multiple encodings/sizes when server says 'failed to process image'.
@@ -569,7 +573,10 @@ def main():
     ap.add_argument("--quantisation", default="Q4_K_M")
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--top_p", type=float, default=0.9)
-    ap.add_argument("--max_tokens", type=int, default=220)
+    # `--max_tokens 220` stood here until 25 August 2026 and was the budget for nothing. Every call
+    # passes one explicitly, the caption path `--caption_max_tokens` and the diagnostic path the
+    # same, so the value survived only as a fallback nothing reached. An option that advertises a
+    # budget and changes no behaviour is the fault `--encode` was removed for on 23 August.
     ap.add_argument("--vlm_timeout_s", type=float, default=20.0)
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=480)
@@ -1191,7 +1198,12 @@ def main():
                     args.endpoint, request["image"], args,
                     system=str(entry["system_prompt"]),
                     unconstrained=True,
-                    max_tokens=int(entry.get("max_tokens") or args.max_tokens),
+                    # The same budget the constrained caption gets. C0_VLM_ONLY and C2_FULL_HDSG
+                    # must have the same room to answer in, or a difference in completeness between
+                    # them is partly the budget. This read the catalogue's own `max_tokens`, a
+                    # literal 400 beside a `--caption_max_tokens` default of 400, until
+                    # 25 August 2026.
+                    max_tokens=args.caption_max_tokens,
                 )
             except Exception as error:
                 print(f"[hdsg] unconstrained answer failed: {error}")

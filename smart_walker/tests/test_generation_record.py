@@ -128,3 +128,45 @@ class TheTimingsMeasureTheStagesTheyName(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BothArmsOfTheComparisonGetTheSameBudget(unittest.TestCase):
+    """`C0_VLM_ONLY` and `C2_FULL_HDSG` must have the same room to answer in, or a difference in how
+    complete the two outputs are is partly the token budget.
+
+    The diagnostic mode took its budget from a literal 400 in the request catalogue while the
+    constrained caption took `--caption_max_tokens`, which also defaults to 400. The two agreed
+    because two files held the same number. Raising `--caption_max_tokens`, which the runtime prints
+    advice to do when a caption truncates, would have moved one arm and not the other.
+    """
+
+    def test_the_catalogue_states_no_budget_of_its_own(self):
+        import json
+        catalogue = json.loads((support.CONFIG / "hdsg_request_catalogue.v1.json")
+                               .read_text(encoding="utf-8"))
+        self.assertNotIn("max_tokens", catalogue["unconstrained_diagnostic"])
+
+    def test_the_diagnostic_path_takes_the_caption_budget(self):
+        """Asserted against the source: the branch needs a model and a typed question to reach."""
+        source = (support.ROOT / "scripts" / "realsense_vlm_on_change_qwen.py").read_text(
+            encoding="utf-8")
+        self.assertIn("max_tokens=args.caption_max_tokens,", source)
+        self.assertNotIn('entry.get("max_tokens")', source)
+
+    def test_the_budget_that_was_the_budget_for_nothing_is_gone(self):
+        """`--max_tokens 220` was advertised and changed no behaviour, every call passing one
+        explicitly. An option that does nothing is the fault `--encode` was removed for."""
+        source = (support.ROOT / "scripts" / "realsense_vlm_on_change_qwen.py").read_text(
+            encoding="utf-8")
+        self.assertNotIn('ap.add_argument("--max_tokens"', source)
+        self.assertNotIn("args.max_tokens", source)
+
+    def test_a_budget_must_be_supplied_rather_than_defaulted(self):
+        """A budget silently defaulting to something is how the two arms came to differ."""
+        import inspect
+        from scripts import realsense_vlm_on_change_qwen as client
+        for function in (client._build_payload_from_image_array,
+                         client._call_vlm_with_fallbacks):
+            with self.subTest(function=function.__name__):
+                parameter = inspect.signature(function).parameters["max_tokens"]
+                self.assertIs(inspect.Parameter.empty, parameter.default)
