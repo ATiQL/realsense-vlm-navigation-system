@@ -1760,56 +1760,68 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
                     action_ids, scene_ids, substitutions)
         return NO_FREE_SPACE_MEASUREMENT_TEXT, action_ids, scene_ids, substitutions
 
-    reason_parts: list[str] = []
-    for fact_id in action_ids:
+    # One sentence per fact, written by one renderer for both lists.
+    #
+    # The two lists had a renderer each until 25 August 2026 and they disagreed in two ways. The
+    # scene list chose between two wordings with a single condition, `"has limited clearance at"` if
+    # the status was CONSTRAINED and `"is blocked at"` otherwise, and there are four statuses: a
+    # sector measured at 2.90 m and reading CLEAR was announced as blocked at 2.90 m. That is a false
+    # statement about a measurement, and it needs no object to reach it, the whole-frame caution rule
+    # firing below 0.50 depth coverage while a sector strip stays valid down to 0.05, so any coverage
+    # between the two gives a caution advisory over three clear strips. The scene list also skipped
+    # anything that was not a sector, so where an object was the scene fact, which is what the
+    # binding records when the object side dominates, the walker named nothing at all.
+    def clause(fact_id: str) -> Optional[str]:
         fact = _fact_from_packet(fact_packet, fact_id)
         if not fact:
-            continue
+            return None
         if fact_id.startswith("object:"):
             label = fact.get("canonical_label") or fact.get("raw_label") or "object"
             bearing = str(fact.get("bearing") or "CENTRE").lower()
             bearing_text = "in the centre" if bearing == "centre" else f"on the {bearing}"
             distance = fact.get("distance_m")
-            if distance is not None:
-                token = fact_id.split(":", 1)[1]
-                measurement_id = f"m:object:{token}:distance"
-                formatted = _format_measurement(distance)
-                substitutions.append({"measurement_id": measurement_id, "formatted_value": formatted})
-                reason_parts.append(
-                    object_sentence(label, "is detected", bearing_text, formatted))
-            else:
-                reason_parts.append(object_sentence(label, "is detected", bearing_text))
-            continue
+            if distance is None:
+                return object_sentence(label, "is detected", bearing_text)
+            formatted = _format_measurement(distance)
+            substitutions.append({
+                "measurement_id": f"m:object:{fact_id.split(':', 1)[1]}:distance",
+                "formatted_value": formatted})
+            return object_sentence(label, "is detected", bearing_text, formatted)
         if not fact_id.startswith("sector:"):
-            continue
+            return None
         name = fact_id.split(":", 1)[1]
         value = fact.get("clearance_m")
-        status = fact.get("status")
         if value is None:
-            reason_parts.append(no_free_space_text(name))
-            continue
-        measurement_id = f"m:sector:{name}:clearance"
+            return no_free_space_text(name)
         formatted = _format_measurement(value)
-        substitutions.append({"measurement_id": measurement_id, "formatted_value": formatted})
-        if status == "UNKNOWN":
-            reason_parts.append(no_free_space_text(name))
-            continue
         predicate = {
             "CLEAR": f"is clear for {formatted}",
             "CONSTRAINED": f"has limited clearance at {formatted}",
             "BLOCKED": f"is blocked at {formatted}",
-        }[status]
-        reason_parts.append(f"The {name} sector {predicate}.")
+        }.get(str(fact.get("status")))
+        if predicate is None:
+            # Unreachable today, and kept as a crash guard rather than as behaviour.
+            # `sectors_from_lane_state` forces `clearance_m` to None whenever the status is not one
+            # of the three above, so the `value is None` return catches every such sector before it
+            # arrives here. Two mutations of this branch therefore survive the suite, which is
+            # recorded rather than covered by a test asserting an impossible input.
+            #
+            # It is a `.get` and not a subscript because the alternative failure is a KeyError
+            # raised while building the sentence the person is about to hear, and a status added
+            # later would find this before it found a crash.
+            return no_free_space_text(name)
+        substitutions.append({"measurement_id": f"m:sector:{name}:clearance",
+                              "formatted_value": formatted})
+        return f"The {name} sector {predicate}."
+
+    reason_parts = [text for text in (clause(fact_id) for fact_id in action_ids) if text]
     if deterministic.get("scene_fact_required"):
         for fact_id in scene_ids:
             if fact_id in action_ids:
                 continue
-            fact = _fact_from_packet(fact_packet, fact_id)
-            if fact and fact_id.startswith("sector:") and fact.get("clearance_m") is not None:
-                name = fact_id.split(":", 1)[1]
-                formatted = _format_measurement(fact["clearance_m"])
-                substitutions.append({"measurement_id": f"m:sector:{name}:clearance", "formatted_value": formatted})
-                reason_parts.append(f"The {name} sector has limited clearance at {formatted}." if fact["status"] == "CONSTRAINED" else f"The {name} sector is blocked at {formatted}.")
+            text = clause(fact_id)
+            if text:
+                reason_parts.append(text)
     return " ".join(reason_parts) or NO_FREE_SPACE_MEASUREMENT_TEXT, action_ids, scene_ids, substitutions
 
 
