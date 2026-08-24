@@ -182,3 +182,79 @@ class TheTwoFixedSentencesAreReachable(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WhyNoGeneratedCaptionIsShown(unittest.TestCase):
+    """The release must say why the model's caption is absent, and the answer is not always a
+    failure.
+
+    HDSG_INTENT_TRIGGERED_EXPLANATION_POLICY.md sections 5 and 6 call the model on intent expression
+    and on a restrictive escalation only. A de-escalation, or a lateral change at an unchanged rank,
+    updates the account from the deterministic templates and does not generate. `build_release` had
+    no code for that and defaulted to `RG_INTERNAL_GATE_ERROR`, the code meaning the gate itself
+    malfunctioned, so the archive filled with malfunction records describing the system working. The
+    walker slows and recovers constantly, so a count of gate failures read back from the archive
+    could not be separated from ordinary operation.
+    """
+
+    def setUp(self):
+        self.packet, _ = event()
+
+    def released(self, **kwargs):
+        return hdsg.build_release(self.packet, {}, release_id="release_1", **kwargs)
+
+    def test_no_request_is_not_an_internal_error(self):
+        verification = self.released()["verification"]
+        self.assertEqual(["RG_GENERATION_NOT_REQUESTED"], verification["reason_codes"])
+        self.assertEqual("RG_GENERATION_NOT_REQUESTED", verification["primary_reason_code"])
+
+    def test_nothing_was_rejected_because_nothing_was_requested(self):
+        self.assertEqual("UNAVAILABLE", self.released()["verification"]["candidate_status"])
+
+    def test_the_person_still_hears_the_full_account(self):
+        """The record changed and the sentence did not."""
+        self.assertEqual(
+            "Change direction and continue towards the left. "
+            "The centre sector has limited clearance at 1.74 metres. "
+            "The left sector is clear for 3.13 metres.",
+            self.released()["content"]["caption_text"])
+
+    def test_a_model_that_failed_still_says_so(self):
+        verification = self.released(failure_codes=["RG_MODEL_UNAVAILABLE"])["verification"]
+        self.assertEqual(["RG_MODEL_UNAVAILABLE"], verification["reason_codes"])
+        self.assertEqual("UNAVAILABLE", verification["candidate_status"])
+
+    def test_a_caption_the_gate_refused_still_says_rejected(self):
+        """The distinction the code exists to draw. A refusal is a fact about the model and must not
+        be swallowed by the new code."""
+        verification = self.released(failure_codes=["RG_STATED_VALUE_MISMATCH"])["verification"]
+        self.assertEqual(["RG_STATED_VALUE_MISMATCH"], verification["reason_codes"])
+        self.assertEqual("REJECTED", verification["candidate_status"])
+
+    def test_the_de_escalation_branch_supplies_no_code(self):
+        """Asserted against the source. The branch sits inside the guidance loop and needs a camera
+        and a model to reach, and it is the only caller that relies on the default."""
+        source = (support.ROOT / "scripts" / "realsense_vlm_on_change_qwen.py").read_text(
+            encoding="utf-8")
+        self.assertIn("release = hdsg.build_release(\n"
+                      "                                packet, {}, "
+                      'release_id=allocate("release", "release"),\n'
+                      "                            )", source)
+
+    def test_the_code_is_declared_where_it_must_be(self):
+        import json
+        self.assertIn("RG_GENERATION_NOT_REQUESTED", hdsg.REASON_CODE_ORDER)
+        schema = json.loads((support.ROOT / "schemas" / "hdsg.release.v2.schema.json")
+                            .read_text(encoding="utf-8"))
+        self.assertIn("RG_GENERATION_NOT_REQUESTED",
+                      schema["definitions"]["reason_code"]["enum"])
+
+    def test_it_sorts_beside_the_idle_code_and_ahead_of_the_failures(self):
+        """It is an account of why no caption was generated, not a failure, so a release carrying it
+        alongside anything else must not report the failure as secondary to it."""
+        order = hdsg._reason_sort(["RG_STATED_VALUE_MISMATCH", "RG_GENERATION_NOT_REQUESTED"])
+        self.assertEqual("RG_GENERATION_NOT_REQUESTED", order[0])
+        self.assertLess(hdsg.REASON_CODE_ORDER.index("RG_NO_INTENT_EXPRESSED"),
+                        hdsg.REASON_CODE_ORDER.index("RG_GENERATION_NOT_REQUESTED"))
+        self.assertLess(hdsg.REASON_CODE_ORDER.index("RG_GENERATION_NOT_REQUESTED"),
+                        hdsg.REASON_CODE_ORDER.index("RG_MODEL_UNAVAILABLE"))

@@ -65,7 +65,7 @@
     {
       "record_schema": "hdsg.release.v2",
       "path": "hdsg.release.v2.schema.json",
-      "sha256": "ec063c11449e24f35fdf038e1feb516689ae5ea0f34519ea1a1698240506f0ee"
+      "sha256": "4e63be0aac3e7de28a3fa60d690a92b6a61ccd2d26e27badf54d4d14c57c7fb7"
     },
     {
       "record_schema": "hdsg.vlm_caption.v1",

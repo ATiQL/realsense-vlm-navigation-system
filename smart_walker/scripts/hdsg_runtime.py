@@ -239,6 +239,19 @@ PROFILE_LIMITS = {
 
 REASON_CODE_ORDER = (
     "RG_NO_INTENT_EXPRESSED",
+    # The model was not asked. Added 25 August 2026, beside the idle code because it is the same kind
+    # of thing: an account of why no caption was generated, and not a failure of anything.
+    #
+    # HDSG_INTENT_TRIGGERED_EXPLANATION_POLICY.md sections 5 and 6 call the model on intent
+    # expression and on a restrictive escalation only. A de-escalation, or a lateral change at an
+    # unchanged rank, updates the action and the reason from the deterministic templates and does not
+    # generate. `build_release` had no code for that and fell through to its `or` default, so every
+    # such event recorded RG_INTERNAL_GATE_ERROR, the code meaning the gate itself malfunctioned.
+    #
+    # Nothing the person hears is affected. The cost is that the walker slows and recovers
+    # constantly, so the archive filled with internal-error records describing the system working,
+    # and a count of gate failures read back from it could not be separated from them.
+    "RG_GENERATION_NOT_REQUESTED",
     "RG_GENERATION_PENDING",
     "RG_MODEL_UNAVAILABLE",
     "RG_GENERATION_TIMEOUT",
@@ -1937,12 +1950,20 @@ def build_release(
         # UNAVAILABLE distinguishes a caption that never arrived from one the gate refused. The
         # composed builder passes its gate codes through to this builder, so the distinction is
         # drawn from the codes rather than from whether a candidate object was supplied.
+        # No caller-supplied code means the model was not asked, not that the gate failed.
+        #
+        # This read `errors or ["RG_INTERNAL_GATE_ERROR"]` until 25 August 2026. The reasoning was
+        # that a release must say why the generated caption is absent, and no reason at all would be
+        # a fault. One caller legitimately has none: the de-escalation branch of the guidance loop,
+        # at `realsense_vlm_on_change_qwen.py:2021`, which updates the account from the deterministic
+        # templates without calling the model. Nothing was rejected there, because nothing was
+        # requested, and `candidate_status` follows the code rather than being decided separately.
+        reason_codes = errors or ["RG_GENERATION_NOT_REQUESTED"]
         candidate_status = "UNAVAILABLE" if any(
             code in {"RG_MODEL_UNAVAILABLE", "RG_GENERATION_TIMEOUT", "RG_CONSTRAINT_FAILURE",
-                     "RG_GENERATION_PENDING"}
-            for code in errors
+                     "RG_GENERATION_PENDING", "RG_GENERATION_NOT_REQUESTED"}
+            for code in reason_codes
         ) else "REJECTED"
-        reason_codes = errors or ["RG_INTERNAL_GATE_ERROR"]
     mode = "DETERMINISTIC_FALLBACK"
     gate_outcome = "REJECTED_FALLBACK"
 
