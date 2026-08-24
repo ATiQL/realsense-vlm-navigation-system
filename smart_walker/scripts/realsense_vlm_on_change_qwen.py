@@ -1124,6 +1124,13 @@ def main():
                     still_active = fact_packet["interaction"]["current_guidance_signature"] == confirmed_signature
                 else:
                     still_active = active_request_key == request_key
+            # Whether the reply came back well formed, taken before staleness is allowed to clear
+            # it. Two different questions were being answered by one variable until 25 August 2026:
+            # clearing the candidate is what stops a late caption reaching the person, and the
+            # telemetry then read the cleared variable as though it meant the reply had not parsed.
+            # A stale event therefore recorded `parsed: false` beside a `declared_assertions` record
+            # listing everything the model had declared for the same event.
+            parsed = candidate is not None
             if not still_active:
                 failure_codes = ["RG_STALE_CANDIDATE"]
                 candidate = None
@@ -1135,7 +1142,7 @@ def main():
                 fact_packet,
                 release,
                 raw_response=raw_response,
-                candidate=candidate,
+                parsed=parsed,
                 superseded=not still_active,
                 queued_ms=request["queued_ms"],
                 started_ms=started_ms,

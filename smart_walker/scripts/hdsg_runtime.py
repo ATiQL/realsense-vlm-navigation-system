@@ -2023,7 +2023,7 @@ def build_generation_response_record(
     release: Mapping[str, Any],
     *,
     raw_response: Optional[str],
-    candidate: Optional[Mapping[str, Any]],
+    parsed: bool,
     superseded: bool,
     queued_ms: int,
     started_ms: int,
@@ -2054,7 +2054,16 @@ def build_generation_response_record(
         "request_id": fact_packet["interaction"]["request_id"],
         "raw_response": raw_response,
         "response_sha256": None if raw_response is None else sha256_text(raw_response),
-        "parsed": candidate is not None,
+        # Whether the reply came back well formed, which is not the same question as whether a
+        # caption was released and must be supplied rather than inferred here.
+        #
+        # This read `candidate is not None` until 25 August 2026, and the caller sets its candidate
+        # to None when the scene has moved on while the model was thinking, which is what stops a
+        # late caption reaching the person. A well-formed reply discarded for being late was
+        # therefore recorded as one that failed to parse, beside a `declared_assertions` record for
+        # the same event listing everything the model had declared. Any parse-success rate read from
+        # the archive counted every stale event as a decoding failure.
+        "parsed": bool(parsed),
         "superseded_before_release": bool(superseded),
         "reason_codes": list(verification.get("reason_codes", [])),
         "release_mode": verification.get("release_mode"),
