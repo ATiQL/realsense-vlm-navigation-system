@@ -263,3 +263,92 @@ class AttributionRecordsAndDoesNotRefuse(unittest.TestCase):
         """The decision is about one check and must not have loosened the others."""
         codes, _ = self.run_gate("The centre narrows to 1.70 metres.", [declares("centre", 1.70)])
         self.assertIn("RG_STATED_VALUE_MISMATCH", codes)
+
+
+class ThePromptAsksForWhatTheGateRequires(unittest.TestCase):
+    """A rule the gate enforces and the prompt never states is the model being refused for
+    disobeying an instruction it was not given.
+
+    The fact list handed to the model is flat. Nothing in it said which measurement the walker had
+    acted on, so between the coverage check going in on 25 August 2026 and this, the refusal rate
+    would have partly measured the model guessing. The requirement was in the packet all along, as
+    the `action_reason` requirement, and was simply never written into the text the model reads.
+    """
+
+    def prompt_text(self, **kwargs):
+        packet, prompt = event(**kwargs)
+        return packet, composed.build_composed_prompt(prompt, packet)
+
+    @staticmethod
+    def marked_facts(text):
+        """Lines of the fact list carrying the marker, and not the sentence that explains it."""
+        return [line for line in text.splitlines()
+                if line.startswith("  fact_id") and "the reason for the action" in line]
+
+    def test_the_causal_measurement_is_marked_in_the_list(self):
+        packet, text = self.prompt_text(response_mode="AUTOMATIC")
+        self.assertEqual("sector:centre",
+                         packet["deterministic"]["action_binding"]["primary_fact_id"])
+        marked = self.marked_facts(text)
+        self.assertEqual(1, len(marked), text)
+        self.assertIn("fact_id sector:centre", marked[0])
+
+    def test_the_requirement_is_stated_in_words(self):
+        _, text = self.prompt_text(response_mode="AUTOMATIC")
+        self.assertIn("Your caption must state it.", text)
+
+    def test_an_object_cause_is_marked_too(self):
+        packet, text = self.prompt_text(
+            objects=detected_object(3, "chair", "CENTRE", 0.40), lane=ALL_CLEAR,
+            response_mode="AUTOMATIC")
+        self.assertEqual("object:3",
+                         packet["deterministic"]["action_binding"]["primary_fact_id"])
+        marked = self.marked_facts(text)
+        self.assertEqual(1, len(marked), text)
+        self.assertIn("fact_id object:3", marked[0])
+
+    def test_nothing_is_demanded_where_the_gate_demands_nothing(self):
+        """The scene with no usable strip. The cause is a condition carrying no measurement, so the
+        gate requires nothing and the prompt must not ask for something undeclarable."""
+        packet, text = self.prompt_text(lane=NO_STRIPS, response_mode="AUTOMATIC")
+        self.assertEqual("condition:no_clear_sector",
+                         packet["deterministic"]["action_binding"]["primary_fact_id"])
+        self.assertNotIn("the reason for the action", text)
+        self.assertNotIn("Your caption must state it.", text)
+
+    def test_the_prompt_and_the_gate_apply_one_condition(self):
+        """Held so the two cannot drift: whatever the prompt marks is what the gate would demand."""
+        for kwargs in ({"response_mode": "AUTOMATIC"},
+                       {"lane": NO_STRIPS, "response_mode": "AUTOMATIC"},
+                       {"objects": detected_object(3, "chair", "CENTRE", 0.40),
+                        "lane": ALL_CLEAR, "response_mode": "AUTOMATIC"}):
+            with self.subTest(**kwargs):
+                packet, prompt = event(**kwargs)
+                marked = composed.binding_fact_to_state(prompt, packet)
+                demanded = list(composed.uncovered_binding_facts(prompt, packet, []))
+                self.assertEqual([marked] if marked else [], demanded)
+
+
+class ThePromptStatesConsequencesThatHappen(unittest.TestCase):
+    """The prompt's authority rests on every statement in it being true of the system."""
+
+    def test_attribution_is_described_as_recorded_rather_than_discarding(self):
+        """It said a misplaced distance causes the caption to be discarded, which stopped being true
+        on 25 August 2026 when the attribution check began only recording its finding.
+
+        The instruction itself is unchanged, since the rate at which the model ignores it is a
+        Chapter 5 result. Only the consequence is corrected.
+        """
+        _, text = event(response_mode="AUTOMATIC")[0], None
+        packet, prompt = event(response_mode="AUTOMATIC")
+        text = composed.build_composed_prompt(prompt, packet)
+        self.assertIn("Name the thing a distance belongs to, then give the distance", text)
+        self.assertIn("is recorded as a fault in the caption", text)
+        self.assertNotIn("nearest name is not the thing it was measured from causes the caption "
+                         "to be discarded", text)
+
+    def test_the_consequences_that_do_discard_still_say_so(self):
+        packet, prompt = event(response_mode="AUTOMATIC")
+        text = composed.build_composed_prompt(prompt, packet)
+        self.assertIn("that is not declared, or any number that differs from its measurement, "
+                      "causes the caption to be discarded", text)

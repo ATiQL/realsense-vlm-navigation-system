@@ -1180,7 +1180,7 @@ Give each measurement its own sentence, ending in a full stop. Do not join two m
 Name the thing a distance belongs to, then give the distance, and do not name any other place or object in between. The name must be closer to the number than any other name in that sentence.
 
 {worked_examples}
-A distance whose nearest name is not the thing it was measured from causes the caption to be discarded, whether or not the number itself is correct.
+A distance whose nearest name is not the thing it was measured from is recorded as a fault in the caption, whether or not the number itself is correct.
 
 Then declare every number you wrote. For each one give the fact_id and the measurement_id it came from, exactly as they appear below, and the value you stated. They are different: fact_id names the thing, measurement_id names the reading and begins with "m:". For the first measurement below, the declaration is:
 
@@ -1196,9 +1196,15 @@ A number in the caption that is not declared, or any number that differs from it
 _NO_MEASUREMENT_INSTRUCTION = """Nothing in this scene could be measured, so no distances are available to you. Do not state a distance and do not name a unit of length. Say what the view is like and say that it cannot be measured. Any number in the caption causes it to be discarded.
 """
 
+# Stated only where the gate would refuse a caption for omitting it, so the prompt cannot demand a
+# fact the gate does not require, or stay silent about one it does. The condition is
+# `binding_fact_to_state`, which applies the same test as `uncovered_binding_facts`.
+_BINDING_INSTRUCTION = """One measurement below is marked as the reason for the action. Your caption must state it. A caption that does not state it is discarded, however correct the rest of it is.
+"""
+
 _COMPOSED_INSTRUCTION = """Write one short caption describing the space around the walker, in your own words, for someone who cannot see it well.
 
-{measurement_instruction}
+{measurement_instruction}{binding_instruction}
 Rules:
   Describe only. Never say what the person should do, and never name a direction to take.
   Name only objects that appear in the list below.
@@ -1220,7 +1226,14 @@ def describe_permitted_facts(prompt_packet: Mapping[str, Any],
 
     The packet is presented as measurements rather than as a record to be echoed, because the model
     is being asked to write from them rather than to reformat them.
+
+    The fact the decision rests on is marked. It was not until 25 August 2026, when the gate began
+    refusing a caption that does not state it: the list is flat, nothing in it said which measurement
+    the walker had acted on, and the model was refused for disobeying an instruction it had never
+    been given. The requirement was in the packet all along, as the `action_reason` requirement, and
+    was simply never written into the text the model reads.
     """
+    required = binding_fact_to_state(prompt_packet, fact_packet)
     lines: list[str] = []
     for item in prompt_packet["permitted_facts"]:
         measurement = item.get("measurement")
@@ -1235,8 +1248,28 @@ def describe_permitted_facts(prompt_packet: Mapping[str, Any],
                 # Presented through the shared formatter, so what the model is asked to write is
                 # the string the deterministic renderer would have displayed for the same value.
                 parts.append(f"measured {hdsg._format_measurement(value)}")
-        lines.append(", ".join(parts))
+        line = ", ".join(parts)
+        if item["fact_id"] == required:
+            line += "   <- the reason for the action"
+        lines.append(line)
     return "\n".join(lines)
+
+
+def binding_fact_to_state(prompt_packet: Mapping[str, Any],
+                          fact_packet: Mapping[str, Any]) -> Optional[str]:
+    """The fact the caption must state, or None where the gate does not require one.
+
+    The same condition `uncovered_binding_facts` applies, so the prompt cannot ask for a fact the
+    gate would not demand, or stay silent about one it would. A causal fact carrying no measurement
+    is not required, because a declaration is made of a measurement.
+    """
+    primary = fact_packet.get("deterministic", {}).get("action_binding", {}).get("primary_fact_id")
+    if not primary:
+        return None
+    for item in prompt_packet.get("permitted_facts", []):
+        if item.get("fact_id") == primary and isinstance(item.get("measurement"), Mapping):
+            return str(primary)
+    return None
 
 
 def _measured_facts(prompt_packet: Mapping[str, Any],
@@ -1435,6 +1468,9 @@ def build_composed_prompt(prompt_packet: Mapping[str, Any], fact_packet: Mapping
         max_chars=caption_char_limit(prompt_packet),
         visual_instruction=visual_instruction,
         measurement_instruction=measurement_instruction,
+        binding_instruction=(
+            "\n" + _BINDING_INSTRUCTION
+            if binding_fact_to_state(prompt_packet, fact_packet) else ""),
         facts_heading=facts_heading,
         facts=describe_permitted_facts(prompt_packet, fact_packet),
         fixed_instruction=fixed_instruction,
