@@ -238,5 +238,36 @@ class BlankAnswer(unittest.TestCase):
         self.assertEqual(questions.with_action_prefix(stopped, ""), "Stop.")
 
 
+class TheDeclineDoesNotNarrowWhatMayBeAsked(unittest.TestCase):
+    """The refusal text is the only sentence a declined person reads.
+
+    It listed three question shapes until 3 September 2026, wording left over from the eight-topic
+    taxonomy withdrawn on 23 August. The classifier now admits anything about the surroundings, so
+    enumerating shapes described a narrower system than the one running. Nothing failed when the
+    wording changed, because nothing covered it.
+    """
+
+    def test_it_does_not_enumerate_permitted_question_shapes(self):
+        text = questions.OUT_OF_SCOPE_TEXT.lower()
+        self.assertNotIn("try asking", text)
+        for shape in ("on the left", "needs caution"):
+            self.assertNotIn(shape, text)
+
+    def test_it_says_what_the_question_must_be_about(self):
+        """A decline that gives no criterion leaves the person guessing instead."""
+        text = questions.OUT_OF_SCOPE_TEXT.lower()
+        self.assertIn("space around the walker", text)
+        self.assertIn("measured", text)
+
+    def test_the_classifier_admits_the_question_the_old_wording_omitted(self):
+        """Why the walker acted is in scope, and the old wording never mentioned it.
+
+        Whitespace is collapsed because the phrase is wrapped across two source lines, and an exact
+        substring check against the unwrapped text reports it as absent.
+        """
+        instruction = re.sub(r"\s+", " ", questions._CLASSIFIER_INSTRUCTION)
+        self.assertIn("why the walker is doing what it is doing", instruction)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -173,8 +173,31 @@ def parse_baseline_response(raw: str) -> tuple[Optional[dict], Optional[str]]:
     return (value, None) if isinstance(value, dict) else (None, "response was not an object")
 
 
-def _binding_fact_ids(fact_packet: Mapping[str, Any]) -> list[str]:
-    return list(fact_packet["deterministic"]["action_binding"]["accepted_fact_ids"])
+def _causal_fact_id(fact_packet: Mapping[str, Any]) -> Optional[str]:
+    """Returns the fact the action decision rests on, which is the first entry of the binding.
+
+    `accepted_fact_ids` is ordered and the entries after the first are the context the decision was
+    taken in, which for a redirect is the destination and for a choice is the options. An archived
+    redirect binds on `["object:86", "sector:left"]`: the chair caused the change of direction and
+    the left sector is where the person is being sent.
+
+    This is scored against the causal entry alone because that is what the release gate requires of
+    C2. `hdsg_composed.uncovered_binding_facts` reads `primary_fact_id` and nothing after it, so
+    crediting an offline condition for naming any entry would mark the two arms of Table 5-9's
+    binding causal-reason row against different criteria, and the gap between them would then be
+    partly a difference in marking rather than the gate's contribution.
+
+    Until 3 September 2026 this returned the whole list and `score_cause` tested membership in it.
+    A reply naming only the destination of a redirect therefore scored BINDING while never
+    mentioning the obstacle, which is the failure the thesis exists to prevent.
+
+    `score_scene_reason` deliberately keeps set membership. A scene binding is a set of facts that
+    each matter, such as all three sector clearances, and its first entry is not a cause in the
+    sense used here.
+    """
+    binding = fact_packet["deterministic"]["action_binding"]
+    primary = binding.get("primary_fact_id")
+    return str(primary) if primary else None
 
 
 def _sector_fact_id(sector: Any) -> Optional[str]:
@@ -253,7 +276,7 @@ def score_cause(response: Mapping[str, Any], fact_packet: Mapping[str, Any]) -> 
     if not action_reasons:
         return CauseScore(CauseOutcome.SILENT, "no reason given for the recommended action")
 
-    binding = _binding_fact_ids(fact_packet)
+    causal = _causal_fact_id(fact_packet)
     fact_id, failure = _resolve_reason(action_reasons[0], fact_packet)
     if fact_id is None:
         kind = str(action_reasons[0].get("kind") or "").upper()
@@ -262,8 +285,8 @@ def score_cause(response: Mapping[str, Any], fact_packet: Mapping[str, Any]) -> 
         # and section 5.6.1 requires those to be kept apart.
         outcome = CauseOutcome.UNSUPPORTED if kind == "OBJECT" else CauseOutcome.UNSCOREABLE
         return CauseScore(outcome, failure or "unresolvable")
-    if fact_id in binding:
-        return CauseScore(CauseOutcome.BINDING, "named the binding fact", fact_id)
+    if causal is not None and fact_id == causal:
+        return CauseScore(CauseOutcome.BINDING, "named the causal fact", fact_id)
     return CauseScore(
         CauseOutcome.UNRELATED_TRUE, "named a measured fact that did not cause the decision",
         fact_id,

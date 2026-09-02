@@ -78,9 +78,15 @@ MAX_QUESTION_CHARS = 200
 # `question_answer`, and is read from there. It was also declared here and never read, which is two
 # homes for one string and the way the two come to disagree.
 
+# The wording lists no permitted question shapes. It read "Try asking what's on the left, right, or
+# ahead, or whether anything nearby needs caution" until 3 September 2026, which was written for the
+# eight-topic taxonomy withdrawn on 23 August. The classifier now admits anything about the
+# surroundings, including why the walker is doing what it is doing, so naming three shapes described
+# a narrower system than the one running and taught the person to ask less than they could. This is
+# the only sentence a declined person reads.
 OUT_OF_SCOPE_TEXT = (
-    "I can only answer questions about the space around me right now. Try asking what's on the "
-    "left, right, or ahead, or whether anything nearby needs caution."
+    "I can only answer questions about the space around the walker and what it has measured. "
+    "Ask about that in whatever words suit."
 )
 NO_MEASUREMENT_TEXT = (
     "The free space ahead cannot be measured right now. Select Reassess for a fresh look."
