@@ -1,0 +1,18 @@
+{
+  "condition": "C1_GROUNDED_UNGATED",
+  "event_id": "evt_fixture",
+  "scoreable": false,
+  "parse_failure": "no JSON object found",
+  "cause_outcome": "UNSCOREABLE",
+  "cause_detail": "no JSON object found",
+  "cause_named_fact_id": null,
+  "scene_reason_required": false,
+  "scene_reason_outcome": null,
+  "redirect_complete": null,
+  "unsupported_reason_present": null,
+  "action_agrees": true,
+  "distance": null,
+  "derived_action": null,
+  "advisory_text": null,
+  "schema_version": "hdsg.baseline_scored_event.v1"
+}

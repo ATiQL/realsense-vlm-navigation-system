@@ -34,7 +34,8 @@
     "RG_SUBJECT_MISMATCH was absent from REASON_CODE_ORDER until 24 August 2026. An unlisted code sorts last, so a caption failing it alongside anything else reported the other code as its primary reason, and it sorted behind RG_INTERNAL_GATE_ERROR, which exists to be last. It now sits with the reference failures, which is what it is: the number resolves and the subject does not.",
     "configuration_id is removed from hdsg.release.v2 on 24 August 2026. It was the literal hdsg_config.v1 and had been since the first commit, 2f3e5a6, so it identified nothing. This is the fault that removed software_version and rule_set_version the day before. The fact packet a release names already carries configuration_hash, computed from the configuration file, alongside the same code_version.",
     "The invalid fixtures are generated from the valid records on 24 August 2026, one named fault each. Written by hand, four of the six were skeletons carrying the fault in one block and an empty object everywhere else, so they were refused for dozens of missing required properties and the named fault was one line in the noise. A schema loosened to admit that fault would have gone on rejecting them. Demonstrated: removing the automatic profile rule from hdsg.prompt_packet.v2 leaves the old assertion passing and fails the new one.",
-    "The three profile rules in hdsg.prompt_packet.v2 still fixed max_reason_clauses, which was removed from response_constraints on 23 August 2026. additionalProperties is false there, so the field could not appear and the constraint could never apply. Removed 24 August 2026."
+    "The three profile rules in hdsg.prompt_packet.v2 still fixed max_reason_clauses, which was removed from response_constraints on 23 August 2026. additionalProperties is false there, so the field could not appear and the constraint could never apply. Removed 24 August 2026.",
+    "hdsg.baseline_scored_event.v1 added 3 September 2026. It is the record hdsg_replay writes for each offline event under C0 and C1, and the file Chapter 5's Table 5-9 and Table 5-11 are computed from. It had no schema and stamped itself hdsg.baseline_response.v1, which named the model reply it was scoring rather than its own shape, the same fault that separated hdsg.question_record.v1 from hdsg.question_route.v1 on 23 August 2026. Writing the schema also forced the two branches of score_baseline_event to agree: the unscoreable branch had omitted cause_detail, cause_named_fact_id, advisory_text and schema_version, so the records that went unlabelled were exactly the unscoreable ones section 5.6.1 requires to be reported."
   ],
   "files": [
     {
@@ -66,6 +67,11 @@
       "record_schema": "hdsg.release.v2",
       "path": "hdsg.release.v2.schema.json",
       "sha256": "4e63be0aac3e7de28a3fa60d690a92b6a61ccd2d26e27badf54d4d14c57c7fb7"
+    },
+    {
+      "record_schema": "hdsg.baseline_scored_event.v1",
+      "path": "hdsg.baseline_scored_event.v1.schema.json",
+      "sha256": "4f4572556dcb5441920e618ce1bb85e7b2702aaf5bad67b77addb790f8d581f8"
     },
     {
       "record_schema": "hdsg.vlm_caption.v1",

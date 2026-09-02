@@ -1,0 +1,50 @@
+{
+  "condition": "C1_GROUNDED_UNGATED",
+  "event_id": "evt_fixture",
+  "scoreable": true,
+  "parse_failure": null,
+  "cause_outcome": "BINDING",
+  "cause_detail": "named the causal fact",
+  "cause_named_fact_id": "sector:centre",
+  "scene_reason_required": false,
+  "scene_reason_outcome": null,
+  "redirect_complete": true,
+  "unsupported_reason_present": false,
+  "action_agrees": true,
+  "distance": {
+    "per_sector": {
+      "left": {
+        "measured_m": 3.13,
+        "estimated_m": 3.0,
+        "absolute_error_m": 0.13,
+        "ratio": 1.043,
+        "within_factor_two": true
+      },
+      "centre": {
+        "measured_m": 1.74,
+        "estimated_m": 1.8,
+        "absolute_error_m": 0.06,
+        "ratio": 1.034,
+        "within_factor_two": true
+      },
+      "right": {
+        "measured_m": 0.55,
+        "estimated_m": 0.6,
+        "absolute_error_m": 0.05,
+        "ratio": 1.091,
+        "within_factor_two": true
+      }
+    },
+    "compared": 3,
+    "mean_absolute_error_m": 0.08,
+    "within_factor_two": 3,
+    "within_factor_two_rate": 1.0
+  },
+  "derived_action": {
+    "motion_decision": "PROCEED",
+    "selected_sector": "CENTRE",
+    "agrees_with_measured": false
+  },
+  "advisory_text": "The way ahead is narrow, so there is more room to your left.",
+  "schema_version": "hdsg.baseline_scored_event.v1"
+}

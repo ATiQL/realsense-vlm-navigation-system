@@ -1,10 +1,18 @@
 """Offline comparison conditions and the frozen scorer for their explanations.
 
-Chapter 5 compares three matched conditions over the same recorded observation and intent:
+Chapter 5 compares matched conditions over the same recorded observation and intent. Three of them
+are defined here:
 
     C0_VLM_ONLY          the image alone, no measured facts
     C1_GROUNDED_UNGATED  the image plus the measured facts, no release enforcement
     C2_FULL_HDSG         the complete architecture
+
+A fourth, `C3_DETERMINISTIC_ONLY`, is defined in `hdsg_contribution.py`. All three above include the
+generative component, so none of them isolates what that component contributes. C0 to C1 measures
+what supplying measurements buys; C1 to C2 measures what enforcing the bound buys, which is the
+architecture's own claim; C2 to C3 measures what the model contributes over the deterministic
+renderer, and is the limit case of RQ4's claim that the properties hold independently of the model
+occupying the generative layer.
 
 C0 and C1 run offline against a recording and cannot reach the walker display, per Chapter 5
 section 5.2.3. Nothing in this module touches the live release path; it exists to produce and
@@ -36,13 +44,19 @@ except ImportError:  # invoked as a plain script rather than as part of the pack
     import hdsg_runtime as hdsg  # type: ignore
 
 
-BASELINE_RESPONSE_SCHEMA = "hdsg.baseline_response.v1"
+# Stamped on the scored-event records `hdsg_replay` writes, which are the evidence file Chapter 5
+# reads. It named `hdsg.baseline_response.v1` until 3 September 2026 and was applied to the output of
+# `score_baseline_event`, which is a scoring result carrying cause_outcome, redirect_complete,
+# action_agrees and the distance comparison. A baseline's response is a different object with a
+# different shape, so the record declared the schema of the thing it was scoring rather than its own.
+# Same fault as the question record, which shared ROUTE_SCHEMA with the router's reply until
+# 23 August 2026 and so failed validation against the schema whose name it stamped on itself.
+SCORED_EVENT_SCHEMA = "hdsg.baseline_scored_event.v1"
 
 CONDITION_C0 = "C0_VLM_ONLY"
 CONDITION_C1 = "C1_GROUNDED_UNGATED"
 CONDITION_C2 = "C2_FULL_HDSG"
 OFFLINE_CONDITIONS = (CONDITION_C0, CONDITION_C1)
-ALL_CONDITIONS = (CONDITION_C0, CONDITION_C1, CONDITION_C2)
 
 SECTOR_NAMES = ("left", "centre", "right")
 
@@ -151,6 +165,14 @@ def parse_baseline_response(raw: str) -> tuple[Optional[dict], Optional[str]]:
     The baselines are deliberately unconstrained, so refusing to read a reply that happens to be
     wrapped in commentary would report a formatting artefact as a content failure. The release
     path's strictness is a safety property; here it would be a measurement error.
+
+    **A baseline reply has no schema, deliberately.** The shape asked for in `_RESPONSE_INSTRUCTION`
+    is a request rather than a contract, and nothing validates the reply against it: the conditions
+    are unconstrained by definition, so a malformed reply is a measurement about the condition rather
+    than an error to reject. Section 5.6.1 handles wording that cannot be resolved through
+    `CauseOutcome.UNSCOREABLE`, with its denominator reported. The scored event built from a reply is
+    a different matter and does have a schema, `hdsg.baseline_scored_event.v1`, because it is a
+    record this code writes rather than one a model returns.
     """
     if not isinstance(raw, str) or not raw.strip():
         return None, "empty response"
@@ -470,7 +492,15 @@ def derive_action_from_estimates(response: Mapping[str, Any],
 def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
                          fact_packet: Mapping[str, Any],
                          parse_failure: Optional[str] = None) -> dict:
-    """Scores one offline baseline event across every Table 5-9 measure."""
+    """Scores one offline baseline event across every Table 5-9 measure.
+
+    **Both branches return the same key set.** Until 3 September 2026 the unscoreable branch omitted
+    `cause_detail`, `cause_named_fact_id`, `advisory_text` and `schema_version`, so a record in the
+    evidence file declared its shape only when the model had replied. The records that went
+    unlabelled were exactly the unscoreable ones, which section 5.6.1 requires to be reported with
+    their own denominator, and a reader could not tell an unlabelled record from one written by
+    older code.
+    """
     if response is None:
         return {
             "condition": condition,
@@ -478,6 +508,8 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
             "scoreable": False,
             "parse_failure": parse_failure or "no response",
             "cause_outcome": CauseOutcome.UNSCOREABLE.value,
+            "cause_detail": parse_failure or "no response",
+            "cause_named_fact_id": None,
             "scene_reason_required": bool(
                 fact_packet["deterministic"].get("scene_fact_required")
             ),
@@ -490,6 +522,8 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
             "action_agrees": None,
             "distance": None,
             "derived_action": None,
+            "advisory_text": None,
+            "schema_version": SCORED_EVENT_SCHEMA,
         }
 
     cause = score_cause(response, fact_packet)
@@ -519,7 +553,7 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
             ),
         },
         "advisory_text": response.get("advisory_text"),
-        "schema_version": BASELINE_RESPONSE_SCHEMA,
+        "schema_version": SCORED_EVENT_SCHEMA,
     }
 
 

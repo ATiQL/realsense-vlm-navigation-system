@@ -43,6 +43,9 @@ FAULT_LOCATIONS = {
         "verification/primary_reason_code", "verification/reason_codes/0"},
     # The caption carries what the model may write, and a motion decision is the runtime's.
     "hdsg.vlm_caption.v1.extra_action.json": {"(root)"},
+    # An unscoreable event has read no reply, so it can carry no measure. Section 5.6.1 forbids
+    # giving wording the scorer cannot resolve a favourable reading, and a true here is exactly that.
+    "hdsg.baseline_scored_event.v1.unscoreable_measure.json": {"action_agrees"},
 }
 
 

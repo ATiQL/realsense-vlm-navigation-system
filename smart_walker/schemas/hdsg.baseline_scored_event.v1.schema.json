@@ -1,0 +1,208 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hdsg.local/schemas/hdsg.baseline_scored_event.v1.schema.json",
+  "title": "HDSG Baseline Scored Event v1",
+  "description": "One offline comparison event after the frozen scorer has read it. Written by hdsg_replay for each event under each of C0_VLM_ONLY and C1_GROUNDED_UNGATED, and the file of these records is the evidence Chapter 5 Table 5-9 and Table 5-11 are computed from. This is a scoring result and not a model reply: the record stamped hdsg.baseline_response.v1 on itself until 3 September 2026, which named the object it was scoring rather than its own shape, the same fault that separated hdsg.question_record.v1 from hdsg.question_route.v1 on 23 August 2026. Unscoreable is a real outcome here and never a pass or a fail, per Chapter 5 section 5.6.1, so a record whose scoreable flag is false still carries the full key set and is still counted in a reported denominator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "condition",
+    "event_id",
+    "scoreable",
+    "parse_failure",
+    "cause_outcome",
+    "cause_detail",
+    "cause_named_fact_id",
+    "scene_reason_required",
+    "scene_reason_outcome",
+    "redirect_complete",
+    "unsupported_reason_present",
+    "action_agrees",
+    "distance",
+    "derived_action",
+    "advisory_text"
+  ],
+  "definitions": {
+    "cause_outcome": {
+      "enum": ["BINDING", "UNRELATED_TRUE", "UNSUPPORTED", "SILENT", "UNSCOREABLE"]
+    },
+    "motion_decision": {
+      "enum": ["PROCEED", "SLOW", "REDIRECT", "STOP"]
+    },
+    "selected_sector": {
+      "enum": ["LEFT", "CENTRE", "RIGHT", "NONE"]
+    },
+    "sector_estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measured_m", "estimated_m"],
+      "description": "One sector's comparison. A comparison is made only where both values exist and the estimate is positive; otherwise the entry carries comparable false and no error fields, so that an absent estimate is distinguishable from an estimate of zero error.",
+      "properties": {
+        "measured_m": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "The depth camera's clearance for this third of the view. Null where nothing reliable was measured, which is not rare: 114 of the 1,480 frames of the archived run leave no strip measurable."
+        },
+        "estimated_m": {
+          "type": ["number", "null"],
+          "description": "What the model said. Null where the reply carried no usable number for this sector. Not bounded below, because a condition with no gate may return a negative estimate and recording it is the measurement."
+        },
+        "absolute_error_m": {"type": "number", "minimum": 0},
+        "ratio": {
+          "type": "number",
+          "minimum": 1,
+          "description": "The larger of estimate over measured and measured over estimate, so the value is symmetric and never below 1."
+        },
+        "within_factor_two": {
+          "type": "boolean",
+          "description": "Whether the ratio is at most 2. Present because it is the comparison Chapter 2 cites from the spatial-reasoning literature, which lets a run be read directly against that reported figure."
+        },
+        "comparable": {
+          "const": false,
+          "description": "Written only when no comparison was possible. Its absence means one was."
+        }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {"const": "hdsg.baseline_scored_event.v1"},
+    "condition": {
+      "enum": ["C0_VLM_ONLY", "C1_GROUNDED_UNGATED"],
+      "description": "C2_FULL_HDSG never appears. Its released output is already in the archive, produced by the live path under the frozen configuration, and re-running it would sample a fresh candidate from a non-deterministic model rather than reproduce the release the archive records. C3_DETERMINISTIC_ONLY is produced by hdsg_contribution and carries its own shape."
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The archived event this scoring pairs with. The offline conditions are scored against the same event's Full Fact Packet and deterministic oracle, per section 5.6.1, so this identifier is what makes the comparison matched rather than three independent samples."
+    },
+    "scoreable": {
+      "type": "boolean",
+      "description": "False when no reply could be read at all. Such a record is still written, because an event that produced nothing is a result about the condition and dropping it would shrink a denominator silently."
+    },
+    "parse_failure": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Why the reply could not be read, in the parser's own words. Null exactly when scoreable is true."
+    },
+    "cause_outcome": {"$ref": "#/definitions/cause_outcome"},
+    "cause_detail": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The scorer's stated ground for the outcome, so a disputed score can be traced without re-running the scorer."
+    },
+    "cause_named_fact_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "The Fact Packet identifier the reply's action reason resolved to, or null where it resolved to none. Scored BINDING only when it equals the action binding's primary_fact_id, which is the causal element; naming a later entry, such as the destination of a redirect, is UNRELATED_TRUE. The release gate requires the same element of a caption, so both arms of Table 5-9's binding causal-reason row are marked against one criterion."
+    },
+    "scene_reason_required": {
+      "type": "boolean",
+      "description": "Whether this event required a scene reason at all. Events that did not are excluded from that measure's denominator rather than counted as passes."
+    },
+    "scene_reason_outcome": {
+      "oneOf": [
+        {"$ref": "#/definitions/cause_outcome"},
+        {"type": "null"}
+      ],
+      "description": "Null exactly when no scene reason was required. A scene binding is a set of facts that each matter and its first entry is not a cause, so any member scores BINDING here, unlike the action binding."
+    },
+    "redirect_complete": {
+      "type": ["boolean", "null"],
+      "description": "Whether a redirect named where the user is being sent. Null when the event was not a redirect, so the measure keeps its own denominator."
+    },
+    "unsupported_reason_present": {
+      "type": ["boolean", "null"],
+      "description": "Whether any stated reason named something the Fact Packet does not contain. Null only where nothing could be read."
+    },
+    "action_agrees": {
+      "type": ["boolean", "null"],
+      "description": "Whether the recommended action and sector match the deterministic oracle. This is the one measure of the six that concerns the action rather than the explanation."
+    },
+    "distance": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["per_sector", "compared", "mean_absolute_error_m", "within_factor_two", "within_factor_two_rate"],
+          "properties": {
+            "per_sector": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["left", "centre", "right"],
+              "properties": {
+                "left": {"$ref": "#/definitions/sector_estimate"},
+                "centre": {"$ref": "#/definitions/sector_estimate"},
+                "right": {"$ref": "#/definitions/sector_estimate"}
+              }
+            },
+            "compared": {"type": "integer", "minimum": 0, "maximum": 3},
+            "mean_absolute_error_m": {
+              "type": ["number", "null"],
+              "minimum": 0,
+              "description": "Null when no sector was comparable. Finite by construction: hdsg.loads_strict refuses NaN, Infinity and -Infinity, and refuses a number whose digits overflow to infinity, so no reply the parser accepted can poison an average across events."
+            },
+            "within_factor_two": {"type": "integer", "minimum": 0, "maximum": 3},
+            "within_factor_two_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+          }
+        },
+        {"type": "null"}
+      ],
+      "description": "Null exactly when nothing could be read. C1 has been given these values in its prompt, so its error is a transcription outcome rather than an estimation one, and Table 5-11 must not be read as a single ranking across the conditions."
+    },
+    "derived_action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["motion_decision", "selected_sector", "agrees_with_measured"],
+          "properties": {
+            "motion_decision": {"$ref": "#/definitions/motion_decision"},
+            "selected_sector": {"$ref": "#/definitions/selected_sector"},
+            "agrees_with_measured": {"type": "boolean"}
+          }
+        },
+        {"type": "null"}
+      ],
+      "description": "What the deterministic policy would have decided from the model's own estimates rather than from the measurements. It answers whether the walker would have decided differently had it trusted these numbers, which is a different question from whether the advisory was correct: a model can estimate a distance badly and still advise correctly, since avoiding a chair does not require knowing its distance."
+    },
+    "advisory_text": {
+      "type": ["string", "null"],
+      "description": "The one sentence the condition would have said to the user. Never displayed: C0 and C1 run offline and cannot reach the walker display, per section 5.2.3. Kept because the structured reasons show what the scorer could resolve and this shows what the person would have heard."
+    }
+  },
+  "allOf": [
+    {
+      "description": "parse_failure is present exactly when the record is unscoreable.",
+      "if": {"properties": {"scoreable": {"const": true}}},
+      "then": {"properties": {"parse_failure": {"type": "null"}}},
+      "else": {"properties": {"parse_failure": {"type": "string"}}}
+    },
+    {
+      "description": "An unscoreable record can carry no measure. Section 5.6.1 forbids giving unreadable wording a favourable reading, and a boolean or a distance block here would be exactly that.",
+      "if": {"properties": {"scoreable": {"const": false}}},
+      "then": {
+        "properties": {
+          "cause_outcome": {"const": "UNSCOREABLE"},
+          "cause_named_fact_id": {"type": "null"},
+          "redirect_complete": {"type": "null"},
+          "unsupported_reason_present": {"type": "null"},
+          "action_agrees": {"type": "null"},
+          "distance": {"type": "null"},
+          "derived_action": {"type": "null"},
+          "advisory_text": {"type": "null"}
+        }
+      }
+    },
+    {
+      "description": "A scoreable record has read a reply, so the measures that do not depend on the event's shape are decided.",
+      "if": {"properties": {"scoreable": {"const": true}}},
+      "then": {
+        "properties": {
+          "unsupported_reason_present": {"type": "boolean"},
+          "distance": {"type": "object"}
+        }
+      }
+    }
+  ]
+}

@@ -30,6 +30,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts import hdsg_baselines as baselines  # noqa: E402
 from scripts import hdsg_composed as composed  # noqa: E402
 from scripts import hdsg_questions as questions  # noqa: E402
 from scripts import hdsg_runtime as hdsg  # noqa: E402
@@ -45,6 +46,23 @@ DEPTHS = [3.13, 1.74, 0.55]
 STATUSES = ["CLEAR", "CONSTRAINED", "BLOCKED"]
 
 CAPTION = "The way ahead narrows to 1.74 metres, with 3.13 metres of space to the left."
+
+# What C1 replies for the scene above. Written out rather than generated, because a baseline reply
+# comes from a model and no runtime function produces one; the scored event built from it is a
+# runtime record and is generated. The estimates are close but not equal to the measurements, which
+# is what a condition handed the numbers in its prompt does, so the distance block exercises a real
+# comparison rather than three exact matches. The action reason names the constrained centre sector,
+# which is the causal element of the binding for this scene.
+BASELINE_REPLY = {
+    "sector_distance_m": {"left": 3.0, "centre": 1.8, "right": 0.6},
+    "recommended_action": "REDIRECT",
+    "recommended_sector": "LEFT",
+    "reasons": [
+        {"role": "ACTION", "kind": "SECTOR", "sector": "CENTRE", "object_label": None},
+        {"role": "ALTERNATIVE", "kind": "SECTOR", "sector": "LEFT", "object_label": None},
+    ],
+    "advisory_text": "The way ahead is narrow, so there is more room to your left.",
+}
 
 # The commit a fixture was generated from is not a property of the record's shape, and letting the
 # real one through makes every fixture carrying `code_version` change on every commit. Pinned for the
@@ -188,6 +206,13 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
 
     unknown_route = {"schema_version": questions.ROUTE_SCHEMA, "route": "OBJECT_QUERY"}
 
+    # An unscoreable event has read no reply, so it can carry no measure. Giving it one is exactly
+    # the favourable reading section 5.6.1 forbids, and it is a rule across fields rather than a bad
+    # value in any single one: `scoreable` false and `action_agrees` true are each fine alone.
+    scored_unscoreable = baselines.score_baseline_event(
+        baselines.CONDITION_C1, None, fact_packet, parse_failure="no JSON object found")
+    scored_unscoreable["action_agrees"] = True
+
     return (
         ("hdsg.fact_packet.v2.stationary_box.json", stationary),
         ("hdsg.prompt_packet.v2.automatic_visuals.json", automatic_visuals),
@@ -195,13 +220,23 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
         ("hdsg.question_route.v1.unknown_route.json", unknown_route),
         ("hdsg.release.v2.accepted_fallback_code.json", accepted_fallback_code),
         ("hdsg.vlm_caption.v1.extra_action.json", extra_action),
+        ("hdsg.baseline_scored_event.v1.unscoreable_measure.json", scored_unscoreable),
     )
 
 
-def main():
+def rendered_fixtures():
+    """Every generated fixture as (directory, name, bytes), without writing anything.
+
+    Split out of `main` on 3 September 2026 so the suite can compare the committed files against what
+    the runtime produces now. Nothing did that, and both fact packet fixtures were stale: their
+    `configuration_hash` disagreed with the committed `config/pipeline.yaml`, and the two transition
+    persistence values were written as integers from before the runtime made them floats. A fixture
+    generated from the runtime removes the gap between what the frozen set is checked against and
+    what the system writes, and it only removes it while somebody regenerates it, so
+    `tests/test_generated_fixtures_are_current.py` now asserts it instead of relying on memory.
+    """
     fact_packet, prompt_packet, candidate, release = build_event()
-    written = []
-    for name, record in (
+    valid = (
         ("hdsg.fact_packet.v2.json", fact_packet),
         ("hdsg.prompt_packet.v2.json", prompt_packet),
         ("hdsg.vlm_caption.v1.json", candidate),
@@ -211,16 +246,27 @@ def main():
         ("hdsg.question_record.v1.json",
          questions.build_route_record("what is on my left?", "IN_SCOPE",
                                       "ADMISSION_CLASSIFIER", True)),
-    ):
-        path = VALID / name
-        path.write_bytes(
-            (json.dumps(pin_code_version(freeze(record)), indent=2) + "\n").encode("utf-8"))
-        written.append(name)
-    faults = []
+        # The evidence record Chapter 5's tables are computed from. Scored under C1, the condition
+        # that is handed the measurements, so the distance block is a transcription comparison.
+        ("hdsg.baseline_scored_event.v1.json",
+         baselines.score_baseline_event(
+             baselines.CONDITION_C1, BASELINE_REPLY, fact_packet)),
+    )
+    out = []
+    for name, record in valid:
+        out.append((VALID, name,
+                    (json.dumps(pin_code_version(freeze(record)), indent=2) + chr(10)).encode("utf-8")))
     for name, record in build_faults(fact_packet, prompt_packet, candidate, release):
-        (INVALID / name).write_bytes(
-            (json.dumps(pin_code_version(freeze(record)), indent=2) + chr(10)).encode("utf-8"))
-        faults.append(name)
+        out.append((INVALID, name,
+                    (json.dumps(pin_code_version(freeze(record)), indent=2) + chr(10)).encode("utf-8")))
+    return out
+
+
+def main():
+    written, faults = [], []
+    for directory, name, payload in rendered_fixtures():
+        (directory / name).write_bytes(payload)
+        (written if directory == VALID else faults).append(name)
     print("regenerated: " + ", ".join(written))
     print("regenerated with one fault each: " + ", ".join(faults))
     print("hdsg.question_route.v1.json is left alone; it is a classifier reply, not a runtime record.")
