@@ -29,9 +29,11 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 try:
     from . import hdsg_baselines as baselines
     from . import hdsg_recording as recording
+    from . import hdsg_runtime as hdsg
 except ImportError:  # invoked as a plain script rather than as part of the package
     import hdsg_baselines as baselines  # type: ignore
     import hdsg_recording as recording  # type: ignore
+    import hdsg_runtime as hdsg  # type: ignore
 
 
 # A responder takes (prompt, colour frame) and returns the model's raw reply. Injected rather
@@ -60,6 +62,127 @@ def read_events(telemetry_path: Path) -> list[dict]:
         if envelope.get("record_type") == "full_fact_packet":
             packets.append(envelope["record"])
     return packets
+
+
+def guidance_events(packets: list[dict]) -> tuple[list[dict], dict]:
+    """Returns the packets that record a guidance decision, and what was set aside.
+
+    Section 5.2.2 replays each base scene under the matched conditions. A base scene is an event at
+    which the walker decided what to do. Two kinds of archived packet are not that, and both were
+    replayed until 3 September 2026:
+
+    A typed question records the moment a question was asked. Its decision is the one already taken
+    for that observation, so replaying it asks C0 and C1 to advise on a scene the walker did not
+    decide at, and it scores one observation twice where a guidance packet for the same observation
+    also exists.
+
+    An event with no expressed intent has no direction to assess, and `determine_authority` returns
+    no binding fact for it, so every measure over it is unscoreable. Counting such events into the
+    population reports an unscoreable rate that describes the archive rather than the arms.
+
+    Both counts are returned rather than dropped, so the population a table was computed over can
+    be reconciled with the archive it came from.
+    """
+    kept: list[dict] = []
+    set_aside = {"typed_questions": 0, "no_intent_expressed": 0}
+    for packet in packets:
+        interaction = packet.get("interaction") or {}
+        if interaction.get("input_method") == "TYPED_QUESTION":
+            set_aside["typed_questions"] += 1
+            continue
+        if str(interaction.get("intent") or "NONE").upper() == "NONE":
+            set_aside["no_intent_expressed"] += 1
+            continue
+        kept.append(packet)
+    return kept, set_aside
+
+
+def oracle_disagreements(packets: list[dict]) -> list[dict]:
+    """Returns the archived events whose recorded decision the current policy would not reach.
+
+    Section 5.6.1 scores an offline reply against the same event's deterministic oracle, taken from
+    the archive rather than recomputed, so that detector nondeterminism cannot separate a condition
+    from the record it is scored against. That is right, and it has a cost this module did not
+    account for: an archive produced by superseded code carries an oracle the current policy would
+    not produce, and scoring against it measures the arms against a rule that no longer holds.
+
+    The archive holds everything needed to recompute the decision, so the check is exact rather
+    than a comparison of version strings. It reads the intent, the object advisory, the sectors,
+    the objects and the recorded thresholds, and compares the decision the current policy reaches
+    with the one recorded.
+
+    Reproduced on the run of 22 August 2026: all five of its events record a decision taken with no
+    expressed intent, which the policy of that date read as CENTRE and the current policy refuses.
+    Every one disagrees.
+    """
+    disagreements: list[dict] = []
+    for packet in packets:
+        deterministic = packet.get("deterministic") or {}
+        thresholds = (packet.get("configuration") or {}).get("thresholds_m") or {}
+        try:
+            recomputed = hdsg.determine_authority(
+                (packet.get("interaction") or {}).get("intent"),
+                deterministic.get("object_advisory"),
+                packet["sectors"],
+                objects=packet.get("objects") or [],
+                previous_selected_sector=(
+                    (packet.get("interaction") or {}).get("previous_selected_sector")
+                ),
+                sector_choice_tolerance_m=float(
+                    thresholds.get("sector_choice_tolerance", 0.10)
+                ),
+            )
+        except Exception as error:  # a packet the current runtime cannot even read is a disagreement
+            disagreements.append({
+                "event_id": (packet.get("identity") or {}).get("event_id"),
+                "recorded": [deterministic.get("motion_decision"),
+                             deterministic.get("selected_sector")],
+                "recomputed": None,
+                "detail": f"the current policy could not read the packet: {error}",
+            })
+            continue
+        recorded = (deterministic.get("motion_decision"), deterministic.get("selected_sector"))
+        current = (recomputed["motion_decision"], recomputed["selected_sector"])
+        if recorded != current:
+            disagreements.append({
+                "event_id": (packet.get("identity") or {}).get("event_id"),
+                "recorded": list(recorded),
+                "recomputed": list(current),
+                "detail": None,
+            })
+    return disagreements
+
+
+def archive_provenance(packets: list[dict]) -> dict:
+    """Returns what the archive says about how it was produced.
+
+    Written into the results so the evidence file for a table states its own provenance, as every
+    other record in this system does. The scored output carried none until 3 September 2026: it
+    named neither the model that answered, nor the configuration the archive was recorded under,
+    nor the code that computed the oracle it was scored against.
+    """
+    def distinct(reader) -> list:
+        seen: list = []
+        for packet in packets:
+            try:
+                value = reader(packet)
+            except Exception:
+                value = None
+            if value is not None and value not in seen:
+                seen.append(value)
+        return seen
+
+    return {
+        "packet_schema_versions": distinct(lambda item: item.get("schema_version")),
+        "configuration_hashes": distinct(
+            lambda item: item["configuration"]["configuration_hash"]),
+        "ontology_hashes": distinct(lambda item: item["configuration"]["ontology_hash"]),
+        # `code_version` replaced `software_version` in the packet, so both are read: an archive
+        # carrying the older field is exactly the kind this module has to be able to describe.
+        "code_versions": distinct(
+            lambda item: item["configuration"].get("code_version")
+            or item["configuration"].get("software_version")),
+    }
 
 
 def pair_with_recording(packets: list[dict], recording_dir: Path) -> Iterator[ReplayEvent]:
@@ -115,7 +238,10 @@ def replay_run(telemetry_path: Path, recording_dir: Path, respond: Responder,
             raise ValueError(f"{condition} cannot be replayed offline")
 
     packets = read_events(Path(telemetry_path))
-    events = list(pair_with_recording(packets, Path(recording_dir)))
+    provenance = archive_provenance(packets)
+    guidance, set_aside = guidance_events(packets)
+    disagreements = oracle_disagreements(guidance)
+    events = list(pair_with_recording(guidance, Path(recording_dir)))
     if limit is not None:
         events = events[:limit]
 
@@ -126,8 +252,16 @@ def replay_run(telemetry_path: Path, recording_dir: Path, respond: Responder,
 
     return {
         "archived_events": len(packets),
+        "guidance_events": len(guidance),
+        "set_aside": set_aside,
+        "provenance": provenance,
+        # An archive whose recorded decisions the current policy would not reach cannot be scored
+        # against the current scorer, and the count is reported rather than raised on, so that a
+        # partial disagreement can be inspected instead of stopping the run.
+        "oracle_disagreements": len(disagreements),
+        "oracle_disagreement_events": disagreements[:20],
         "replayed_events": len(events),
-        "skipped_without_frame": len(packets) - len(events),
+        "skipped_without_frame": len(guidance) - len(events),
         "conditions": list(conditions),
         "scored": scored,
         "summary": {
@@ -151,6 +285,11 @@ def write_results(results: Mapping[str, Any], output_path: Path) -> Path:
         stream.write(json.dumps(
             {"record_type": "baseline_summary", "record": {
                 "archived_events": results["archived_events"],
+                "guidance_events": results.get("guidance_events"),
+                "set_aside": results.get("set_aside"),
+                "provenance": results.get("provenance"),
+                "oracle_disagreements": results.get("oracle_disagreements"),
+                "oracle_disagreement_events": results.get("oracle_disagreement_events"),
                 "replayed_events": results["replayed_events"],
                 "skipped_without_frame": results["skipped_without_frame"],
                 "summary": results["summary"],
@@ -241,9 +380,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     path = write_results(results, args.out)
 
-    print(f"[replay] archived events: {results['archived_events']}")
+    print(f"[replay] archived events: {results['archived_events']}, "
+          f"guidance events: {results['guidance_events']}")
+    print(f"[replay] set aside: {results['set_aside']['typed_questions']} typed question(s), "
+          f"{results['set_aside']['no_intent_expressed']} with no intent expressed")
     print(f"[replay] replayed: {results['replayed_events']}, "
           f"skipped without a frame: {results['skipped_without_frame']}")
+    if results["oracle_disagreements"]:
+        # Printed rather than only written, because it invalidates every number below it.
+        print(f"[replay] WARNING: {results['oracle_disagreements']} archived event(s) record a "
+              f"decision the current policy would not reach. The arms are being scored against an "
+              f"oracle this code does not produce.")
     for condition, summary in results["summary"].items():
         binding = summary["binding_causal_reason"]
         agreement = summary["guidance_agreement"]
