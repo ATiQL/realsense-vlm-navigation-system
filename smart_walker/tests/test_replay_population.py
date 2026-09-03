@@ -6,6 +6,13 @@ each base scene under the matched conditions, and section 5.6.1 scores each repl
 event's deterministic oracle taken from the archive rather than recomputed.
 
 Neither the population nor the provenance of the archive had a test before 3 September 2026.
+
+**No test here reads a recording.** A class asserting what the code says about the archived run of
+22 August 2026 was written and removed the next day, on Atiq's instruction not to fit the current
+code to an outdated recording. That run was recorded before the unexpressed-intent branch existed,
+so its decisions were taken under a policy the code no longer has, and a suite asserting its
+properties would have to be edited every time the policy moved. The finding it recorded is kept in
+`Code_Issues_And_Improvements.md`, which is where an observation about one recording belongs.
 """
 
 from __future__ import annotations
@@ -149,40 +156,6 @@ class TheArchiveStatesHowItWasProduced(unittest.TestCase):
         for key, value in provenance.items():
             with self.subTest(key=key):
                 self.assertEqual([], value)
-
-
-class TheArchivedRunOfAugustCannotBeScored(unittest.TestCase):
-    """The one recorded run in the repository, checked rather than described.
-
-    It holds five events, every one of them a typed question with no expressed intent, and every
-    one records a decision taken when a missing intent was read as CENTRE. The current policy
-    refuses to decide without an intent, so all five disagree. The run is a smoke run rather than
-    an evaluation population, which Atiq confirmed on 3 September 2026, and this test states what
-    the code would say if it were pointed at it.
-    """
-
-    ARCHIVE = (support.ROOT / "logs" / "archived" / "test_room_coco"
-               / "run_20260822_193347.jsonl")
-
-    def setUp(self):
-        if not self.ARCHIVE.exists():
-            self.skipTest("the archived run is not present, being gitignored")
-        self.packets = replay.read_events(self.ARCHIVE)
-
-    def test_it_holds_no_guidance_events_at_all(self):
-        kept, set_aside = replay.guidance_events(self.packets)
-        self.assertEqual([], kept)
-        self.assertEqual(5, set_aside["typed_questions"])
-
-    def test_every_recorded_decision_disagrees_with_the_current_policy(self):
-        found = replay.oracle_disagreements(self.packets)
-        self.assertEqual(len(self.packets), len(found))
-        self.assertEqual({("STOP", "NONE")},
-                         {tuple(item["recomputed"]) for item in found})
-
-    def test_it_predates_the_current_packet_version_field(self):
-        self.assertEqual(["hdsg-v1"],
-                         replay.archive_provenance(self.packets)["code_versions"])
 
 
 if __name__ == "__main__":
