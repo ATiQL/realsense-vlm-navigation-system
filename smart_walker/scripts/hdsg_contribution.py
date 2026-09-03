@@ -322,6 +322,13 @@ def summarise(contributions: Iterable[EventContribution]) -> dict:
     def rate(numerator: int, denominator: int) -> Optional[float]:
         return round(numerator / denominator, 3) if denominator else None
 
+    # An event the gate did not accept is identical to the deterministic condition by
+    # construction: both sides are the same fallback rendering, so nothing about the model is
+    # measured by comparing them. Counting those events in an identical rate reported "the model
+    # added nothing" for a run in which the gate had refused the model, which is the opposite
+    # finding and the one that says the architecture worked.
+    not_accepted = [item for item in items if item.gate_outcome != "ACCEPTED"]
+
     accepted_informative = sum(1 for item in accepted if item.informative)
     accepted_identical = sum(1 for item in accepted if item.identical)
     accepted_reworded = sum(1 for item in accepted if item.reworded_only)
@@ -332,8 +339,17 @@ def summarise(contributions: Iterable[EventContribution]) -> dict:
         # what the requirement construction contributed.
         "accepted_beyond_profile": accepted_beyond,
         "accepted_beyond_profile_rate": rate(accepted_beyond, len(accepted)),
-        "beyond_profile_facts_total": sum(
-            len(item.beyond_profile_facts) for item in items
+        # Split, because `added_facts_total` beside them counts measurements only and a total that
+        # mixed the two could not be compared with it. A visual observation is always beyond the
+        # requirement set: the construction permits one but never asks for a particular one, and
+        # the deterministic layer cannot produce one at all.
+        "beyond_profile_measurements_total": sum(
+            1 for item in items for fact in item.beyond_profile_facts
+            if not str(fact).startswith("visual:")
+        ),
+        "beyond_profile_visuals_total": sum(
+            1 for item in items for fact in item.beyond_profile_facts
+            if str(fact).startswith("visual:")
         ),
         "events": total,
         "accepted_events": len(accepted),
@@ -344,8 +360,15 @@ def summarise(contributions: Iterable[EventContribution]) -> dict:
         "accepted_informative_rate": rate(accepted_informative, len(accepted)),
         "accepted_identical_to_deterministic": accepted_identical,
         "accepted_reworded_only": accepted_reworded,
-        "identical_to_deterministic": sum(1 for item in items if item.identical),
-        "identical_rate": rate(sum(1 for item in items if item.identical), total),
+        # Over accepted events, which is the only denominator in which the figure says anything
+        # about the model. It was over every event until 3 September 2026.
+        "identical_to_deterministic": accepted_identical,
+        "identical_rate": rate(accepted_identical, len(accepted)),
+        # Reported beside it rather than folded into it. These are the events where the gate did
+        # not accept a candidate, so the released text is the deterministic rendering and the two
+        # conditions agree for a reason that has nothing to do with what the model wrote.
+        "not_accepted_events": len(not_accepted),
+        "identical_by_construction": sum(1 for item in not_accepted if item.identical),
         "added_facts_total": sum(len(item.added_facts) for item in items),
         "added_facts_per_accepted_event": (
             round(sum(len(item.added_facts) for item in accepted) / len(accepted), 3)
