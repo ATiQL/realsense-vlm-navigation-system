@@ -772,53 +772,35 @@ def main():
     # same number, 0.70, but it is a presentation band: it decides whether a caption says
     # "very close", and retuning it for readability silently moved the distance at which the walker
     # stops. The two are now separate, and the name here says what the number is for.
-    try:
-        blocked_threshold_m = float(
-            cfg["risk_rules_baseline"]["stop"]["nearest_obstacle_m_lt"]
-        )
-    except Exception:
-        blocked_threshold_m = 0.7
+    #
+    # Each of these was read behind a bare `except Exception` with a hardcoded fallback until
+    # 3 September 2026, so a missing or renamed key ran the walker on a value the file did not
+    # contain while the run header recorded that file's digest. `configured_number` refuses
+    # instead, naming the key, which is the standard the caption path already holds for its
+    # constraint. The fallbacks agreed with the file in every case but the bearing, which used a
+    # third and two thirds against the file's 0.33 and 0.66.
+    blocked_threshold_m = hdsg.configured_number(
+        cfg, "risk_rules_baseline", "stop", "nearest_obstacle_m_lt")
     # The same fractions that decide an object's bearing decide the sector columns, so the sector a
     # caption names is the sector whose depth was measured.
-    try:
-        sector_left_max = float(cfg["bearing"]["left_max"])
-        sector_right_min = float(cfg["bearing"]["right_min"])
-    except Exception:
-        sector_left_max, sector_right_min = 1.0 / 3.0, 2.0 / 3.0
+    sector_left_max = hdsg.configured_number(cfg, "bearing", "left_max")
+    sector_right_min = hdsg.configured_number(cfg, "bearing", "right_min")
     # Which rows the clearances are measured across. Hardcoded in three places until 23 August 2026.
-    try:
-        sector_band_top = float(cfg["sector"]["band_top_fraction"])
-        sector_band_bottom = float(cfg["sector"]["band_bottom_fraction"])
-    except Exception:
-        sector_band_top = hdsg.SECTOR_BAND_TOP_FRACTION
-        sector_band_bottom = hdsg.SECTOR_BAND_BOTTOM_FRACTION
+    sector_band_top = hdsg.configured_number(cfg, "sector", "band_top_fraction")
+    sector_band_bottom = hdsg.configured_number(cfg, "sector", "band_bottom_fraction")
     # How much of a strip must be measurable before its clearance is reported. Raised from an
     # implicit nothing on 24 August 2026; see `sector.min_measured_fraction` in pipeline.yaml.
-    try:
-        sector_min_measured = float(cfg["sector"]["min_measured_fraction"])
-    except Exception:
-        sector_min_measured = hdsg.SECTOR_MIN_MEASURED_FRACTION
+    sector_min_measured = hdsg.configured_number(cfg, "sector", "min_measured_fraction")
     # The remaining motion thresholds, read from the configuration and passed to every consumer, so
     # the numbers a run is judged by are the numbers the run was configured with. The command line
     # can still override the sector clear distance for a one-off; nothing else takes an override,
     # because a threshold that can be set two ways is a threshold that will be recorded wrongly.
-    try:
-        object_caution_below_m = float(
-            cfg["risk_rules_baseline"]["caution"]["nearest_obstacle_m_lt"]
-        )
-    except Exception:
-        object_caution_below_m = hdsg.OBJECT_CAUTION_BELOW_M
-    try:
-        hazard_stop_at_or_below_m = float(
-            cfg["risk_rules_baseline"]["stop"]["hazard_within_m_lte"]
-        )
-    except Exception:
-        hazard_stop_at_or_below_m = hdsg.HAZARD_STOP_AT_OR_BELOW_M
+    object_caution_below_m = hdsg.configured_number(
+        cfg, "risk_rules_baseline", "caution", "nearest_obstacle_m_lt")
+    hazard_stop_at_or_below_m = hdsg.configured_number(
+        cfg, "risk_rules_baseline", "stop", "hazard_within_m_lte")
     if args.clear_threshold_m is None:
-        try:
-            args.clear_threshold_m = float(cfg["sector"]["clear_at_or_above_m"])
-        except Exception:
-            args.clear_threshold_m = hdsg.SECTOR_CLEAR_AT_OR_ABOVE_M
+        args.clear_threshold_m = hdsg.configured_number(cfg, "sector", "clear_at_or_above_m")
     print(f"[hdsg] thresholds: blocked below {blocked_threshold_m:.2f} m, "
           f"clear at or above {args.clear_threshold_m:.2f} m, "
           f"object caution below {object_caution_below_m:.2f} m, "

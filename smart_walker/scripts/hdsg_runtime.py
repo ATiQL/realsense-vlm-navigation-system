@@ -782,6 +782,39 @@ def _worst_sector(sectors: Mapping[str, Mapping[str, Any]]) -> Optional[str]:
     return ordered[0][0].upper() if ordered else None
 
 
+def configured_number(cfg: Mapping[str, Any], *path: str) -> float:
+    """Returns one configured number, or raises naming the key that could not be read.
+
+    Every threshold was read behind `try: ... except Exception:` with a hardcoded fallback until
+    3 September 2026. A missing or renamed key therefore ran the walker on a value the
+    configuration file did not contain, while the run header recorded that file's digest, so the
+    archive stated a configuration that was not the one in force. Nothing compared the two, and
+    the substitution was silent.
+
+    The values agreed in every case but one, so nothing measured was wrong: the bearing fallback
+    used a third and two thirds where the file holds 0.33 and 0.66, which moves the boundary
+    between the sectors by three millimetres in the frame.
+
+    Refusing is the standard the caption path already holds. It raises rather than degrading when
+    its constraint is unavailable, on the grounds that generating without the constraint is a
+    different thing from generating with it. A run whose recorded configuration is not the
+    configuration in force is the same kind of defect, and it is worse in an evaluation run,
+    because it is discovered afterwards or not at all.
+    """
+    node: Any = cfg
+    for key in path:
+        if not isinstance(node, Mapping) or key not in node:
+            raise RuntimeError(
+                f"The configuration is missing {'.'.join(path)}, which the run needs."
+            )
+        node = node[key]
+    if isinstance(node, bool) or not isinstance(node, (int, float)):
+        raise RuntimeError(
+            f"The configuration value {'.'.join(path)} is not a number: {node!r}"
+        )
+    return float(node)
+
+
 def determine_authority(
     intent: str,
     object_advisory: str,

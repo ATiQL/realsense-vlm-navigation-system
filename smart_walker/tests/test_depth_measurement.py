@@ -219,7 +219,12 @@ class SectorStripsUseTheFloor(unittest.TestCase):
                       "compute_lane_state is no longer given the floor")
         self.assertIn("sector_min_measured_fraction=sector_min_measured,", lines,
                       "the fact packet no longer records the floor the run used")
-        self.assertIn('sector_min_measured = float(cfg["sector"]["min_measured_fraction"])', lines)
+        # The read went through `configured_number` on 3 September 2026, so a missing key stops the
+        # run instead of substituting the runtime constant while the run header records the digest
+        # of a file whose value was not used.
+        self.assertIn(
+            'sector_min_measured = hdsg.configured_number(cfg, "sector", "min_measured_fraction")',
+            lines)
 
 
 if __name__ == "__main__":
