@@ -71,7 +71,7 @@
     {
       "record_schema": "hdsg.baseline_scored_event.v1",
       "path": "hdsg.baseline_scored_event.v1.schema.json",
-      "sha256": "5a8af8e92cc1db723372658aa77fda363eff7a91f489b13109480226cfb4368a"
+      "sha256": "3d7b5bffc416964c32b0dd5f369c72f24c258c1f5645b845881f600b46b9cfe4"
     },
     {
       "record_schema": "hdsg.vlm_caption.v1",

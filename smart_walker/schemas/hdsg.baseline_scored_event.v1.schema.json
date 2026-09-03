@@ -14,6 +14,7 @@
     "cause_outcome",
     "cause_detail",
     "cause_named_fact_id",
+    "motion_decision",
     "scene_reason_required",
     "scene_reason_outcome",
     "redirect_complete",
@@ -136,6 +137,10 @@
       ],
       "minLength": 1,
       "description": "The Fact Packet identifier the reply's action reason resolved to, or null where it resolved to none. Scored BINDING only when it equals the action binding's primary_fact_id, which is the causal element; naming a later entry, such as the destination of a redirect, is UNRELATED_TRUE. The release gate requires the same element of a caption, so both arms of Table 5-9's binding causal-reason row are marked against one criterion."
+    },
+    "motion_decision": {
+      "$ref": "#/definitions/motion_decision",
+      "description": "The decision the walker took, carried so that a measure scored over one kind of event can report the denominator it was drawn from. `redirect_complete` is null both for an event that was not a redirect and for a redirect the deterministic side left unbound, and the two cannot be told apart without this field."
     },
     "scene_reason_required": {
       "type": "boolean",

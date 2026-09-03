@@ -683,6 +683,7 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
             "cause_outcome": CauseOutcome.UNSCOREABLE.value,
             "cause_detail": parse_failure or "no response",
             "cause_named_fact_id": None,
+            "motion_decision": fact_packet["deterministic"]["motion_decision"],
             "scene_reason_required": bool(
                 fact_packet["deterministic"].get("scene_fact_required")
             ),
@@ -711,6 +712,11 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
         "cause_outcome": cause.outcome.value,
         "cause_detail": cause.detail,
         "cause_named_fact_id": cause.named_fact_id,
+        # The decision the walker took, recorded so that a measure scored over one kind of event
+        # can report the denominator it was drawn from. `redirect_complete` is null both for an
+        # event that was not a redirect and for a redirect the deterministic side left unbound,
+        # and without this field the two cannot be told apart when the population is summarised.
+        "motion_decision": deterministic["motion_decision"],
         "scene_reason_required": scene is not None,
         "scene_reason_outcome": None if scene is None else scene.outcome.value,
         "redirect_complete": score_redirect_completeness(response, fact_packet),
@@ -732,6 +738,24 @@ def score_baseline_event(condition: str, response: Optional[Mapping[str, Any]],
 
 def _rate(numerator: int, denominator: int) -> Optional[float]:
     return round(numerator / denominator, 4) if denominator else None
+
+
+def _median(values: list[float]) -> Optional[float]:
+    """The median, taking the mean of the two middle values where the count is even.
+
+    `sorted(values)[len(values) // 2]` stood here until 3 September 2026, which is the upper of the
+    two middle values rather than the median. Every event contributes up to three comparisons, so
+    an even count is ordinary rather than a corner case: the illustrative table in section 5.6.5
+    reports 144 comparisons. The error is upward, since the upper middle value is never below the
+    median, so the reported distance error of every arm was overstated.
+    """
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return round(ordered[middle], 3)
+    return round((ordered[middle - 1] + ordered[middle]) / 2, 3)
 
 
 def summarise_condition(scored_events: list[Mapping[str, Any]]) -> dict:
@@ -758,7 +782,12 @@ def summarise_condition(scored_events: list[Mapping[str, Any]]) -> dict:
         item for item in scene_required
         if item.get("scene_reason_outcome") != CauseOutcome.UNSCOREABLE.value
     ]
-    redirects = [item for item in scoreable if item.get("redirect_complete") is not None]
+    # Both denominators are counted from the population rather than from the scored subset, so the
+    # events each measure could not score are reportable. Section 5.6.1 requires the denominator an
+    # unscoreable event was removed from to be stated, and two of these measures stated only the
+    # denominator that survived.
+    redirect_events = [item for item in scored_events if item.get("motion_decision") == "REDIRECT"]
+    redirects = [item for item in redirect_events if item.get("redirect_complete") is not None]
     unsupported_scored = [
         item for item in scoreable if item.get("unsupported_reason_present") is not None
     ]
@@ -813,6 +842,7 @@ def summarise_condition(scored_events: list[Mapping[str, Any]]) -> dict:
             "d": len(redirects),
             "rate": _rate(sum(1 for item in redirects if item["redirect_complete"]),
                           len(redirects)),
+            "unscoreable": len(redirect_events) - len(redirects),
         },
         "unsupported_reason": {
             "n": sum(1 for item in unsupported_scored if item["unsupported_reason_present"]),
@@ -820,6 +850,7 @@ def summarise_condition(scored_events: list[Mapping[str, Any]]) -> dict:
             "rate": _rate(sum(1 for item in unsupported_scored
                               if item["unsupported_reason_present"]),
                           len(unsupported_scored)),
+            "unscoreable": len(scoreable) - len(unsupported_scored),
         },
         "silent_reason": {
             "n": silent, "d": len(cause_scored), "rate": _rate(silent, len(cause_scored)),
@@ -838,9 +869,7 @@ def summarise_condition(scored_events: list[Mapping[str, Any]]) -> dict:
             "compared": compared,
             "within_factor_two": within_two,
             "within_factor_two_rate": _rate(within_two, compared),
-            "median_absolute_error_m": (
-                round(sorted(errors)[len(errors) // 2], 3) if errors else None
-            ),
+            "median_absolute_error_m": _median(errors),
             "decision_would_change_if_trusted": {
                 "n": would_change, "d": len(derived), "rate": _rate(would_change, len(derived)),
             },

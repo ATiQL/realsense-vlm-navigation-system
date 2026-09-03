@@ -6,6 +6,7 @@
   "cause_outcome": "BINDING",
   "cause_detail": "named the causal fact",
   "cause_named_fact_id": "sector:centre",
+  "motion_decision": "REDIRECT",
   "scene_reason_required": false,
   "scene_reason_outcome": null,
   "redirect_complete": true,

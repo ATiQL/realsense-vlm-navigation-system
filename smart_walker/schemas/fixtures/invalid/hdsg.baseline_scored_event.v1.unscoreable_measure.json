@@ -6,6 +6,7 @@
   "cause_outcome": "UNSCOREABLE",
   "cause_detail": "no JSON object found",
   "cause_named_fact_id": null,
+  "motion_decision": "REDIRECT",
   "scene_reason_required": false,
   "scene_reason_outcome": null,
   "redirect_complete": null,
