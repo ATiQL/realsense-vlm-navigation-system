@@ -95,6 +95,7 @@ def build_event():
         run_id="run_fixture", event_id="evt_fixture", observation_id="obs_fixture",
         ticket_id=None, timestamp_ms=1.0, intent="FORWARD", trigger_type="USER_REQUESTED",
         request_id="MORE_DETAIL", response_mode="MORE_DETAIL", previous_signature=None,
+        previous_selected_sector=None,
         objects=[], sectors=sectors, authority=authority, mirror_view=False,
         detector_model="yolov8n.pt", detector_confidence=0.35,
         pipeline_config_path=CONFIG / "pipeline.yaml",

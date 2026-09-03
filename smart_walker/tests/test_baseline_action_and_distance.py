@@ -113,17 +113,49 @@ class TheDerivedRunTakesItsThresholdsFromThePacket(unittest.TestCase):
                     {"sector_distance_m": value}, support.fact_packet()))
 
 
-class ATieCannotBeReproducedAndIsRecordedAsSuch(unittest.TestCase):
-    """`previous_selected_sector` is not in the Fact Packet, so it cannot be passed.
+class ATieIsReproducedFromTheRecord(unittest.TestCase):
+    """The Fact Packet did not record `previous_selected_sector` until 3 September 2026.
 
-    The live policy keeps the sector already selected where two alternatives are equally clear. A
-    derived run with no previous sector asks the user to choose instead, and the event is recorded
-    as a divergence the model's estimates did not cause. Asserted rather than fixed, since inventing
-    a previous sector would be a different fault.
+    The live policy keeps the sector already selected where two alternatives are equally clear, so
+    without it a tie could not be reproduced from the packet: the derived run asked the user to
+    choose instead, and the event was recorded as a divergence the model's estimates did not cause.
+    Every other input to the decision was already recorded. This one was carried from the decision
+    before it rather than measured at the moment, which is how it came to be left out.
     """
 
-    def test_the_packet_does_not_record_the_previously_selected_sector(self):
-        self.assertNotIn("previous_selected_sector", support.fact_packet()["interaction"])
+    def setUp(self):
+        self.lane = support.sectors(left=2.50, centre=0.50, right=2.50,
+                                    statuses=("CLEAR", "BLOCKED", "CLEAR"))
+
+    def test_the_packet_records_the_sector_the_decision_was_taken_with(self):
+        packet = support.fact_packet(lane=self.lane, previous_selected_sector="RIGHT")
+        self.assertEqual("RIGHT", packet["interaction"]["previous_selected_sector"])
+
+    def test_no_previous_selection_is_recorded_as_none(self):
+        self.assertIsNone(
+            support.fact_packet()["interaction"]["previous_selected_sector"])
+
+    def test_accurate_estimates_reproduce_a_tie(self):
+        """The case the field was added for. The derived run returned STOP and NONE before it."""
+        for previous in ("LEFT", "RIGHT"):
+            with self.subTest(previous=previous):
+                packet = support.fact_packet(lane=self.lane, previous_selected_sector=previous)
+                derived = baselines.derive_action_from_estimates(
+                    estimates(left=2.50, centre=0.50, right=2.50), packet)
+                self.assertEqual(packet["deterministic"]["motion_decision"],
+                                 derived["motion_decision"])
+                self.assertEqual(packet["deterministic"]["selected_sector"],
+                                 derived["selected_sector"])
+
+    def test_an_unresolved_tie_is_still_an_unresolved_tie(self):
+        """With nothing previously selected the walker does ask the person to choose, and the
+        derived run has to say the same rather than invent a side."""
+        packet = support.fact_packet(lane=self.lane, previous_selected_sector=None)
+        derived = baselines.derive_action_from_estimates(
+            estimates(left=2.50, centre=0.50, right=2.50), packet)
+        self.assertEqual(("STOP", "NONE"),
+                         (derived["motion_decision"], derived["selected_sector"]))
+        self.assertEqual("AWAITING_SECTOR_CHOICE", derived["interaction_state"])
 
     def test_the_previous_sector_decides_an_otherwise_unresolved_tie(self):
         lane = support.sectors(left=2.50, centre=0.50, right=2.50,

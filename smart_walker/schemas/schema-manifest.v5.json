@@ -41,7 +41,7 @@
     {
       "record_schema": "hdsg.fact_packet.v2",
       "path": "hdsg.fact_packet.v2.schema.json",
-      "sha256": "cd369165c74e4c430c2b89f7eaa8cc94ea0ba7bace7e73064854b5d74a72bcbe"
+      "sha256": "e9a994fe63f6ad733477068d4f0efd9e6ad6edbd4cfd4b56d56d4169119d8d7e"
     },
     {
       "record_schema": "hdsg.prompt_packet.v2",

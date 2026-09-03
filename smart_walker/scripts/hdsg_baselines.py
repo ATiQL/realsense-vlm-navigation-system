@@ -628,6 +628,7 @@ def derive_action_from_estimates(response: Mapping[str, Any],
     # shipped configuration and would stop agreeing the moment a threshold is changed for a run.
     from_packet = {
         "objects": fact_packet.get("objects") or [],
+        "previous_selected_sector": fact_packet["interaction"].get("previous_selected_sector"),
         "sector_choice_tolerance_m": float(thresholds["sector_choice_tolerance"]),
         "object_stop_below_m": float(thresholds["object_stop_below"]),
         "object_caution_below_m": float(thresholds["object_caution_below"]),

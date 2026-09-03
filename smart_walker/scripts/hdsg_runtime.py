@@ -1149,6 +1149,7 @@ def build_fact_packet(
     request_id: str,
     response_mode: str,
     previous_signature: Optional[str],
+    previous_selected_sector: Optional[str],
     objects: list[dict],
     sectors: dict[str, dict],
     authority: dict,
@@ -1261,6 +1262,15 @@ def build_fact_packet(
             "control_id": control_id,
             "response_mode": response_mode,
             "previous_guidance_signature": previous_signature,
+            # The sector that was already selected when this decision was taken. It is an input to
+            # `determine_authority` and it was the only one the packet did not record, because the
+            # others are measurements of the moment and this one is carried from the decision
+            # before it. Where two alternatives are equally clear the policy keeps the sector
+            # already selected, so without this field the decision cannot be reproduced from its own
+            # record, which is what the packet exists to make possible. Added 3 September 2026.
+            "previous_selected_sector": (
+                None if previous_selected_sector is None else str(previous_selected_sector).upper()
+            ),
             "current_guidance_signature": signature,
         },
         "objects": objects,

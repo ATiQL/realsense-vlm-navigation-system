@@ -96,6 +96,7 @@ def fact_packet(intent="FORWARD", object_advisory="CAUTION", lane=None, objects=
         run_id="run_t", event_id="evt_1", observation_id="obs_1", ticket_id=None,
         timestamp_ms=1.0, intent=intent, trigger_type=trigger_type,
         request_id=request_id, response_mode=response_mode, previous_signature=None,
+        previous_selected_sector=previous_selected_sector,
         objects=list(objects), sectors=lane, authority=authority, mirror_view=False,
         detector_model="yolov8n.pt", detector_confidence=0.35,
         pipeline_config_path=CONFIG / "pipeline.yaml",

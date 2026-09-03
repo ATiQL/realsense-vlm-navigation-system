@@ -226,6 +226,7 @@
         "control_id",
         "response_mode",
         "previous_guidance_signature",
+        "previous_selected_sector",
         "current_guidance_signature"
       ],
       "properties": {
@@ -289,6 +290,19 @@
             "null"
           ],
           "maxLength": 512
+        },
+        "previous_selected_sector": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            null,
+            "LEFT",
+            "CENTRE",
+            "RIGHT"
+          ],
+          "description": "The sector already selected when this decision was taken, and an input to the policy: where two alternatives are equally clear it keeps the one already selected rather than asking the person to choose again. Absent until 3 September 2026, which left the decision irreproducible from its own record in exactly that case. NONE is not a value here: a decision that selected no sector leaves the previous selection standing."
         },
         "current_guidance_signature": {
           "type": "string",

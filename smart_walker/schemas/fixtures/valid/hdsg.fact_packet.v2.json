@@ -32,6 +32,7 @@
     "control_id": null,
     "response_mode": "MORE_DETAIL",
     "previous_guidance_signature": null,
+    "previous_selected_sector": null,
     "current_guidance_signature": "CAUTION|REDIRECT|LEFT|sector:right|sector:centre,sector:left|VALID|"
   },
   "objects": [],

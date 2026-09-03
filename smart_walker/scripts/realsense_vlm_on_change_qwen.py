@@ -1558,6 +1558,7 @@ def main():
             request_id=request_id,
             response_mode=response_mode,
             previous_signature=confirmed_signature,
+            previous_selected_sector=latest_previous_selected_sector,
             objects=objects,
             sectors=sectors,
             authority=authority,
@@ -1898,6 +1899,10 @@ def main():
                     "uncertainty": {"valid_depth_fraction": latest_depth_valid_fraction},
                 }
                 object_result = sw.compute_baseline_risk(baseline_facts, cfg)
+                # Captured before the call, because `previous_selected_sector` is reassigned from
+                # this decision a few lines below and the packet has to record the value the
+                # decision was taken with.
+                latest_previous_selected_sector = previous_selected_sector
                 latest_authority = hdsg.determine_authority(
                     active_intent,
                     str(object_result["risk"]).upper(),
@@ -1961,6 +1966,9 @@ def main():
                             object_caution_below_m=object_caution_below_m,
                             hazard_stop_at_or_below_m=hazard_stop_at_or_below_m,
                         )
+                        # This decision was taken with no previous selection, the walker having
+                        # just reoriented, so the record says so.
+                        latest_previous_selected_sector = None
 
                 measurement_state = "VALID" if all(item["valid"] for item in latest_sector_facts.values()) else "PARTIAL"
                 signature_authority = dict(latest_authority)
