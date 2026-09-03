@@ -599,6 +599,21 @@ def derive_action_from_estimates(response: Mapping[str, Any],
 
     It is not a substitute for the advisory comparison. A model can estimate a distance badly and
     still give sound advice, since avoiding a chair does not require knowing how far away it is.
+
+    **Everything except the sector distances comes from the archived packet.** The detections, the
+    choice tolerance and the three object thresholds were left to this module's defaults until
+    3 September 2026, so the policy was not in fact held constant. Dropping the detections was the
+    consequential one: a chair 0.40 metres into an otherwise clear centre turns PROCEED into
+    REDIRECT, and the derived run had no chair, so a divergence attributed to the model's numbers
+    could have been produced by the scorer removing an object the walker had measured. The object
+    advisory was passed all along, which left the detections half present and half absent.
+
+    **`previous_selected_sector` cannot be restored and is not passed.** The Fact Packet does not
+    record it. Where two alternatives are equally clear, the live policy keeps the sector already
+    selected and redirects, while a derived run with no previous sector reaches
+    AWAITING_SECTOR_CHOICE and returns STOP with no sector. Such an event is recorded as a
+    divergence the model's estimates did not cause. Recorded rather than worked around, since
+    inventing a previous sector would be a different fault.
     """
     estimates = response.get("sector_distance_m")
     if not isinstance(estimates, Mapping):
@@ -606,6 +621,16 @@ def derive_action_from_estimates(response: Mapping[str, Any],
     thresholds = fact_packet["configuration"]["thresholds_m"]
     clear_at = float(thresholds["sector_clear_at_or_above"])
     blocked_below = float(thresholds["sector_blocked_below"])
+    # Taken from the packet rather than from this module's defaults, which happen to agree with the
+    # shipped configuration and would stop agreeing the moment a threshold is changed for a run.
+    from_packet = {
+        "objects": fact_packet.get("objects") or [],
+        "sector_choice_tolerance_m": float(thresholds["sector_choice_tolerance"]),
+        "object_stop_below_m": float(thresholds["object_stop_below"]),
+        "object_caution_below_m": float(thresholds["object_caution_below"]),
+        "hazard_stop_at_or_below_m": float(thresholds["hazard_stop_at_or_below"]),
+    }
+    from_packet.update(authority_kwargs)
 
     lane_depths = []
     lane_status = []
@@ -629,7 +654,7 @@ def derive_action_from_estimates(response: Mapping[str, Any],
         fact_packet["interaction"]["intent"],
         fact_packet["deterministic"]["object_advisory"],
         sectors,
-        **authority_kwargs,
+        **from_packet,
     )
 
 
