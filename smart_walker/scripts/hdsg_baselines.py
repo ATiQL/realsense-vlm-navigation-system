@@ -202,8 +202,14 @@ def parse_baseline_response(raw: str) -> tuple[Optional[dict], Optional[str]]:
     # in a reply reached the telemetry as a bare word and left a log line no strict reader can
     # parse. These two baselines carry no grammar by design and no gate at all, so nothing else
     # stands between the reply and the file.
+    # Both paths end in the same check. Only the fallback tested for a mapping until 3 September
+    # 2026, so a reply that was valid JSON but not an object was returned as a successful parse: an
+    # array, a bare string, a number or a boolean all reached `score_baseline_event`, which called
+    # `.get` on them and raised AttributeError. `hdsg_replay` scores a whole recording in one pass,
+    # so a single such reply aborted the run rather than recording one unscoreable event. The offline
+    # arms carry no grammar by design, which is exactly why the shape cannot be assumed.
     try:
-        return hdsg.loads_strict(raw), None
+        return _as_object(hdsg.loads_strict(raw))
     except ValueError:
         pass
     match = re.search(r"\{.*\}", raw, re.DOTALL)
@@ -213,7 +219,22 @@ def parse_baseline_response(raw: str) -> tuple[Optional[dict], Optional[str]]:
         value = hdsg.loads_strict(match.group(0))
     except ValueError:
         return None, "JSON object did not parse"
-    return (value, None) if isinstance(value, dict) else (None, "response was not an object")
+    return _as_object(value)
+
+
+def _as_object(value: Any) -> tuple[Optional[dict], Optional[str]]:
+    """Accepts a parsed reply only where it is a JSON object, naming what it was otherwise.
+
+    The failure text reaches the evidence file as `parse_failure` and `cause_detail`, so it says
+    which shape arrived rather than only that the reply was unusable. The JSON literal `null` parses
+    to Python's None and needs naming for the same reason: returning it as a successful parse of
+    nothing left the record saying no response was received when one was.
+    """
+    if isinstance(value, dict):
+        return value, None
+    if value is None:
+        return None, "reply was the JSON literal null"
+    return None, f"reply was not an object, it was a {type(value).__name__}"
 
 
 def _causal_fact_id(fact_packet: Mapping[str, Any]) -> Optional[str]:
@@ -250,18 +271,66 @@ def _sector_fact_id(sector: Any) -> Optional[str]:
     return f"sector:{name}" if name in SECTOR_NAMES else None
 
 
+def _words(label: str) -> list[str]:
+    """The label as lower-case word tokens, with anything that is not a letter or digit dropped."""
+    return [word for word in re.split(r"[^a-z0-9]+", label.lower()) if word]
+
+
+def _label_refers_to(wanted: list[str], name: list[str]) -> bool:
+    """Whether one label names the other, comparing whole words rather than characters.
+
+    True when either word sequence appears as a contiguous run inside the other, so that a model
+    being more specific than the detector still resolves: "office chair" names a `chair`, and "chair"
+    names an `office chair`. False where one label merely contains the other's characters.
+    """
+    if not wanted or not name:
+        return False
+    shorter, longer = (wanted, name) if len(wanted) <= len(name) else (name, wanted)
+    return any(longer[i:i + len(shorter)] == shorter
+               for i in range(len(longer) - len(shorter) + 1))
+
+
 def _match_object(fact_packet: Mapping[str, Any], label: Any, sector: Any) -> Optional[str]:
-    """Finds a detected object matching a named label, preferring one in the named third."""
+    """Finds a detected object matching a named label, preferring one in the named third.
+
+    **Whole words, not substrings.** This tested `wanted in name or name in wanted` until
+    3 September 2026, which resolved "business card" to a detected `bus`, "personal trainer" to a
+    `person` and "highchair" to a `chair`. Chapter 5 section 5.6.1 requires that wording the frozen
+    scorer cannot resolve is recorded as unscoreable "rather than assigned a favourable
+    interpretation", and matching a label to an object that merely shares its characters is exactly
+    such an interpretation. An unresolvable object label now falls through to UNSUPPORTED, which
+    section 5.6.1 keeps separate from a scoring failure: naming something the packet does not contain
+    is a claim about the world, not an unreadable field.
+
+    The direction of the old error was to lower the measured unsupported-reason rate for C0 and C1,
+    which narrows the gap to C2's zero and so understated the contribution. It could also raise their
+    binding rate, where a false match happened to land on the causal object.
+
+    A label that names something adjacent to a detection rather than the detection itself, such as
+    "tv stand" where a `tv` was detected, still resolves. The words are contiguous and one sequence
+    contains the other, and distinguishing an object from its furniture needs world knowledge a
+    frozen scorer does not have.
+
+    **Both names an object carries are matched, not just one.** A detection records the detector's
+    own word in `raw_label` and the plainer word in `canonical_label`, the two differing wherever
+    `config/ontology.yaml` supplies a synonym: `tv` and `television`, `refrigerator` and `fridge`,
+    `cell phone` and `telephone`, `dining table` and `table`. Only the canonical name was compared
+    until 3 September 2026, so a model saying "tv" against a packet holding `television` resolved to
+    nothing and was scored UNSUPPORTED for using the detector's own word. Comparing both keeps the
+    scorer frozen and deterministic, since the table is generated from the detector weight and every
+    fact packet records its `ontology_hash`, and it needs no model to decide that two words name one
+    thing.
+    """
     if not isinstance(label, str) or not label.strip():
         return None
-    wanted = label.strip().lower()
+    wanted = _words(label)
     bearing = str(sector).strip().upper() if isinstance(sector, str) else None
     candidates = []
     for item in fact_packet.get("objects") or []:
-        name = str(item.get("canonical_label") or item.get("raw_label") or "").lower()
-        if not name:
+        names = [_words(str(item.get(key) or "")) for key in ("canonical_label", "raw_label")]
+        if not any(names):
             continue
-        if wanted == name or wanted in name or name in wanted:
+        if any(_label_refers_to(wanted, name) for name in names if name):
             candidates.append(item)
     if not candidates:
         return None
@@ -330,10 +399,28 @@ def score_cause(response: Mapping[str, Any], fact_packet: Mapping[str, Any]) -> 
         return CauseScore(outcome, failure or "unresolvable")
     if causal is not None and fact_id == causal:
         return CauseScore(CauseOutcome.BINDING, "named the causal fact", fact_id)
+    # The detail said "named a measured fact" until 3 September 2026, which is false where the fact
+    # carries no reading: a sector whose strip could not be measured still resolves to an identifier,
+    # and 114 of the 1,480 frames of the archived run leave a strip unmeasurable. The outcome bucket
+    # is unchanged, the model having named a real element of the packet that did not cause the
+    # decision, but `cause_detail` reaches the evidence file and an appendix may quote it.
     return CauseScore(
-        CauseOutcome.UNRELATED_TRUE, "named a measured fact that did not cause the decision",
+        CauseOutcome.UNRELATED_TRUE,
+        "named a fact that did not cause the decision" if _measured_value(fact_packet, fact_id) is None
+        else "named a measured fact that did not cause the decision",
         fact_id,
     )
+
+
+def _measured_value(fact_packet: Mapping[str, Any], fact_id: str) -> Optional[float]:
+    """The reading behind a fact identifier, or None where nothing was measured for it."""
+    if fact_id.startswith("sector:"):
+        sector = fact_packet.get("sectors", {}).get(fact_id.split(":", 1)[1])
+        return None if not isinstance(sector, Mapping) else sector.get("clearance_m")
+    for item in fact_packet.get("objects") or []:
+        if item.get("fact_id") == fact_id:
+            return item.get("distance_m")
+    return None
 
 
 def score_scene_reason(response: Mapping[str, Any],
