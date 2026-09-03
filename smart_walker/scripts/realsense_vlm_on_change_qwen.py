@@ -32,7 +32,7 @@ so a reading of this file has to keep track of which one a code path serves.
 
 import argparse
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import math
 import time
@@ -1271,6 +1271,9 @@ def main():
             return questions.REASSESS_TEXT, route, resolved_by, False, "CATALOGUE_REPLY"
 
         fact_packet = request["fact_packet"]
+        # Set where the question is about a moment that has already passed, in which case the packet
+        # above is the retained one for that event rather than one built at the moment of typing.
+        past_prefix = request.get("past_prefix")
         answer_entry = request_catalogue["question_answer"]
 
         # No requirement set is supplied, so build_prompt_packet runs its own More detail
@@ -1327,7 +1330,13 @@ def main():
             # builder's own fallback, which describes only the action binding and would answer a
             # narrower question than the one asked.
             answer = questions.deterministic_answer(fact_packet, prompt_packet["requirements"])
-        answer = questions.with_action_prefix(release, answer)
+        # A present-tense command ("Stop.", "Continue forward.") is an instruction, so it is
+        # attached only to an answer about the present. An account of a past moment carries the
+        # sentence that places it in time instead.
+        if past_prefix:
+            answer = f"{past_prefix} {answer}".strip()
+        else:
+            answer = questions.with_action_prefix(release, answer)
         # The primary reason code accompanies the mode, because "fell back" without saying why is
         # not enough to tell a rejected caption from an unavailable model while testing.
         verification = release["verification"]
@@ -1358,7 +1367,11 @@ def main():
                     False, "DETERMINISTIC_FALLBACK",
                 )
             record("question_record", questions.build_route_record(
-                request["question"], route, resolved_by, reached
+                request["question"], route, resolved_by, reached,
+                # Null unless the question was about a moment that had already passed, in which
+                # case it names the event the answer was built from. An answer that cannot be
+                # traced to the evidence behind it cannot be checked afterwards.
+                subject_event_id=request.get("subject_event_id"),
             ))
             if web_ui is not None:
                 web_ui.publish_chat_turn(request["question"], answer, route=route, mode=mode)
@@ -1457,6 +1470,11 @@ def main():
     latest_depth_valid_fraction: Optional[float] = None
     latest_observation_id: Optional[str] = None
     observation_images: dict[str, np.ndarray] = {}
+    # The recent events, oldest first, so a question about something that has already happened can
+    # be answered from the packet of that event. Bounded to the same window as the frames above,
+    # because an answer is generated from the image as well as the packet: an event whose frame has
+    # been dropped cannot be answered and is dropped with it.
+    recent_events: list[dict] = []
     previous_selected_sector: Optional[str] = None
     # The most recently confirmed guidance signature and authority under the intent-triggered
     # explanation policy (HDSG_INTENT_TRIGGERED_EXPLANATION_POLICY.md section 6). "Confirmed"
@@ -1547,7 +1565,7 @@ def main():
         control_id: Optional[str] = None,
     ) -> dict:
         event_id = allocate("event", "evt")
-        return hdsg.build_fact_packet(
+        packet = hdsg.build_fact_packet(
             run_id=run_id,
             event_id=event_id,
             observation_id=observation_id,
@@ -1590,6 +1608,13 @@ def main():
             control_id=control_id,
             recording_dir=recording_dir_ref,
         )
+        # Retained so that a question about something that has already happened can be answered
+        # from the packet of that event rather than from the frame in front of the camera when the
+        # question is typed. A typed question is excluded: it records the moment of asking, and an
+        # account of the walker behaviour is an account of what the walker decided.
+        if input_method != "TYPED_QUESTION":
+            recent_events.append(packet)
+        return packet
 
     def publish_idle_release():
         """Publishes the IDLE_NO_INTENT release when no movement intent is expressed.
@@ -1818,6 +1843,53 @@ def main():
 
                 keyword_route = questions.classify_keywords(question)
                 resolved_by = "KEYWORD_FILTER" if keyword_route else "ADMISSION_CLASSIFIER"
+
+                # A question about something that has already happened is answered from the
+                # retained event rather than from the frame in front of the camera. The walker
+                # stops, the person looks around, and by the time the question is typed the
+                # obstruction is out of frame; answering from a fresh packet described an empty
+                # corridor and called it the reason.
+                subject = (
+                    questions.select_subject_event(question, recent_events)
+                    if questions.refers_to_past(question) else None
+                )
+                if questions.refers_to_past(question) and subject is None:
+                    # The frames are retained for a bounded window and an event without its frame
+                    # cannot be answered from, so the walker says it no longer has that moment
+                    # rather than answering about a different one.
+                    web_ui.publish_chat_turn(
+                        question, questions.NO_RETAINED_EVENT_TEXT, route=None)
+                    record("question_record", questions.build_route_record(
+                        question, None, "MEASUREMENT_PRECHECK", False
+                    ))
+                    continue
+                if subject is not None:
+                    subject_observation = subject["identity"]["observation_id"]
+                    subject_seconds = questions.seconds_since(
+                        subject, datetime.now(timezone.utc))
+                    try:
+                        question_q.put_nowait({
+                            "question": question,
+                            "route": keyword_route,
+                            "resolved_by": resolved_by,
+                            "fact_packet": subject,
+                            "image": observation_images[subject_observation].copy(),
+                            "past_prefix": questions.past_answer_prefix(
+                                subject, subject_seconds),
+                            "subject_event_id": subject["identity"]["event_id"],
+                        })
+                    except Full:
+                        web_ui.publish_chat_turn(
+                            question,
+                            "I am still working through the previous questions. Ask again in a "
+                            "moment.",
+                            route=None,
+                        )
+                        record("question_record", questions.build_route_record(
+                            question, None, "QUEUE_FULL", False
+                        ))
+                    continue
+
                 packet = create_fact_packet(
                     "MORE_DETAIL", "MORE_DETAIL", "USER_REQUESTED", latest_observation_id,
                     time.monotonic() * 1000.0, latest_objects, latest_sector_facts,
@@ -1870,7 +1942,14 @@ def main():
                         observation_id, inference.color.copy(), inference.depth_m, inference.ts_ms
                     )
                 while len(observation_images) > 20:
-                    observation_images.pop(next(iter(observation_images)))
+                    dropped = next(iter(observation_images))
+                    observation_images.pop(dropped)
+                    # An event whose frame has gone cannot be answered from, so it leaves the
+                    # history with it rather than becoming a packet with no image.
+                    recent_events[:] = [
+                        item for item in recent_events
+                        if item["identity"]["observation_id"] != dropped
+                    ]
                 tracked = motion_tracker.update(inference.color, list(inference.objects), inference.ts_ms)
                 latest_objects = hdsg.normalise_objects(tracked)
                 lane_state = compute_lane_state(

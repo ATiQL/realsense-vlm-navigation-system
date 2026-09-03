@@ -61,7 +61,7 @@
     {
       "record_schema": "hdsg.question_record.v1",
       "path": "hdsg.question_record.v1.schema.json",
-      "sha256": "83edb74d38b12a87013cbd8fbf2dcaf2c34ebed6dd74c0a7bc20617660d822ec"
+      "sha256": "a962134b330897dff2cf9cf1b49e4a326836992a9a176efcd9be97e3780a37c1"
     },
     {
       "record_schema": "hdsg.release.v2",

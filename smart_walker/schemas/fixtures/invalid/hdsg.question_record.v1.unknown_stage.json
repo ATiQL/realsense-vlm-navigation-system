@@ -4,5 +4,6 @@
   "question_text_sha256": "sha256:71c82266bd1c92cb581feb3a142f65cb8df7b723b6bdbd3c2e04030602046472",
   "resolved_by": "TIER_0_KEYWORD",
   "route": "IN_SCOPE",
-  "reached_generation": true
+  "reached_generation": true,
+  "subject_event_id": null
 }

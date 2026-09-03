@@ -11,16 +11,22 @@
     "question_text_sha256",
     "resolved_by",
     "route",
-    "reached_generation"
+    "reached_generation",
+    "subject_event_id"
   ],
   "properties": {
-    "schema_version": {"const": "hdsg.question_record.v1"},
+    "schema_version": {
+      "const": "hdsg.question_record.v1"
+    },
     "question_text": {
       "type": "string",
       "maxLength": 200,
       "description": "The question as asked, normalised and truncated. Stored in the clear because whether an admission decision or an answer was correct cannot be judged without reading it. The release record, which is the path that reaches the user, carries only the hash."
     },
-    "question_text_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "question_text_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
     "resolved_by": {
       "enum": [
         "MEASUREMENT_PRECHECK",
@@ -34,11 +40,28 @@
     },
     "route": {
       "oneOf": [
-        {"enum": ["IN_SCOPE", "REASSESS", "OUT_OF_SCOPE"]},
-        {"type": "null"}
+        {
+          "enum": [
+            "IN_SCOPE",
+            "REASSESS",
+            "OUT_OF_SCOPE"
+          ]
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "The classifier's outcome, or null where no classification was reached. A null route with resolved_by ADMISSION_CLASSIFIER is a reply that could not be read, and with UNCONSTRAINED_DIAGNOSTIC it is a mode in which the classifier is not run at all."
     },
-    "reached_generation": {"type": "boolean"}
+    "reached_generation": {
+      "type": "boolean"
+    },
+    "subject_event_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The event the answer was built from, or null where the question was about the present. Added 3 September 2026 with the past-event question path. A question about something that has already happened is answered from the retained Fact Packet of that event rather than from a packet built at the moment of typing, so a record that does not name the event cannot be checked against the evidence the answer came from."
+    }
   }
 }

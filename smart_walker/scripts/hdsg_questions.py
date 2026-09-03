@@ -46,6 +46,7 @@ unbuilt until the looser form has been measured.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import math
 import re
@@ -388,11 +389,146 @@ def render_fact(fact_packet: Mapping[str, Any], fact_id: str) -> Optional[str]:
     return None
 
 
+# Asking about something that has already happened
+# ---------------------------------------------------
+#
+# A question typed at the walker was always answered from a Fact Packet built from the frame in
+# front of the camera at the moment of typing. That answers "what is ahead" correctly and answers
+# "why did we stop" about the wrong moment: the walker stops, the person looks around, and by the
+# time the question is typed the obstruction is out of frame, so the reply describes an empty
+# corridor. Section 1.3 puts the return path of comprehension, the walker accounting for its own
+# behaviour, at the centre of the aim, and an account of behaviour is an account of something that
+# has already happened.
+#
+# The subject of a question is decided here rather than by the classifier. The classifier grammar
+# admits three tokens and its own comment records that no token there selects which facts may be
+# described, so adding a fourth would give the admission decision a second job. Deciding it here
+# also keeps it frozen and reproducible, which the offline scoring in section 5.6.1 requires of
+# anything that changes which facts an answer is built from.
+#
+# **Two design decisions, taken as defaults and open to revision.** First, the reference to the
+# past is detected by a closed set of forms rather than by a model call, so a miss falls through to
+# the present, which is the behaviour that stood before. Second, where the question names no
+# particular action, the event chosen is the most recent change of decision, on the grounds that a
+# person asks about what changed rather than about a decision that has been standing.
+_PAST_REFERENCE = re.compile(
+    r"\b(did|was|were|had|happened|earlier|before|already|stopped|slowed|halted|turned|"
+    r"redirected|diverted|a moment ago|just now|back there|last time|why we|previously)\b"
+)
+
+# Words that name an action the walker took, mapped to the decision they name. A question naming
+# one selects the most recent event carrying that decision, rather than the most recent change.
+_ASKED_DECISION = (
+    (re.compile(r"\b(stop|stopped|stopping|halt|halted|standing still)\b"), "STOP"),
+    (re.compile(r"\b(slow|slowed|slowing|slower|careful|cautious)\b"), "SLOW"),
+    (re.compile(r"\b(turn|turned|turning|redirect|redirected|divert|diverted|"
+                r"change direction|changed direction|go around|went around|"
+                r"other way|another way)\b"), "REDIRECT"),
+)
+
+# Read to the person, so each states what the walker did rather than what it is doing. The release
+# builder prefixes are present-tense commands ("Stop.", "Continue forward."), which read as
+# instructions and must not be attached to an account of a past moment.
+PAST_ACTION_TEXT = {
+    "STOP": "the walker stopped",
+    "SLOW": "the walker slowed down",
+    "REDIRECT": "the walker changed direction",
+    "PROCEED": "the walker carried on forward",
+}
+
+NO_RETAINED_EVENT_TEXT = (
+    "I no longer have that moment. I can only account for what happened in the last few seconds. "
+    "Ask about what is around the walker now and I can answer that."
+)
+
+
+def refers_to_past(question: str) -> bool:
+    """Reports whether a question asks about something that has already happened."""
+    return bool(_PAST_REFERENCE.search(f" {normalise_question(question).lower()} "))
+
+
+def asked_decision(question: str) -> Optional[str]:
+    """Returns the walker action a question names, or None where it names none."""
+    lowered = f" {normalise_question(question).lower()} "
+    for pattern, decision in _ASKED_DECISION:
+        if pattern.search(lowered):
+            return decision
+    return None
+
+
+def select_subject_event(question: str,
+                         history: list) -> Optional[Mapping[str, Any]]:
+    """Returns the retained event a past-tense question is about, or None where there is none.
+
+    `history` is the retained events in recorded order, oldest first, and holds only events whose
+    frame is still retained, since an answer is generated from the image as well as the packet.
+
+    A question naming an action selects the most recent event carrying that decision, so "why did
+    we stop" reaches the stop rather than whatever happened after it. A question naming none
+    selects the most recent change of decision.
+    """
+    if not history:
+        return None
+    named = asked_decision(question)
+    if named is not None:
+        for packet in reversed(history):
+            if packet["deterministic"]["motion_decision"] == named:
+                return packet
+    for index in range(len(history) - 1, 0, -1):
+        if (history[index]["deterministic"]["motion_decision"]
+                != history[index - 1]["deterministic"]["motion_decision"]):
+            return history[index]
+    return history[-1]
+
+
+def seconds_since(packet: Mapping[str, Any], now: Any) -> Optional[float]:
+    """Returns how long ago an event was captured, or None where the times cannot be compared."""
+    stamp = packet.get("observation", {}).get("captured_at_utc")
+    try:
+        captured = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if captured.tzinfo is None:
+        captured = captured.replace(tzinfo=timezone.utc)
+    elapsed = (now - captured).total_seconds()
+    return None if elapsed < 0 else elapsed
+
+
+def elapsed_phrase(seconds: Optional[float]) -> str:
+    """Renders an elapsed time for the person, or says nothing where it cannot be stated.
+
+    Coarse on purpose. The figure is the difference between two clock readings rather than a
+    measurement of the scene, so it is stated to the precision a person would use and never to the
+    precision the arithmetic offers.
+    """
+    if seconds is None:
+        return "A moment ago"
+    if seconds < 2:
+        return "Just now"
+    if seconds < 60:
+        return f"About {int(round(seconds))} seconds ago"
+    minutes = int(round(seconds / 60))
+    return "About a minute ago" if minutes <= 1 else f"About {minutes} minutes ago"
+
+
+def past_answer_prefix(packet: Mapping[str, Any], seconds: Optional[float]) -> str:
+    """Returns the sentence that places an answer at the moment it describes.
+
+    Built here rather than by the model. It carries a clock difference and the recorded decision,
+    neither of which is a measurement of the scene, so neither is something the entailment gate
+    checks and neither may be left to generation.
+    """
+    decision = str(packet["deterministic"]["motion_decision"])
+    did = PAST_ACTION_TEXT.get(decision, f"the walker decided {decision.lower()}")
+    return f"{elapsed_phrase(seconds)} {did}."
+
+
 def build_route_record(
     question: str,
     route: Optional[str],
     resolved_by: str,
     reached_generation: bool,
+    subject_event_id: Optional[str] = None,
 ) -> dict:
     """Builds the question telemetry record.
 
@@ -426,4 +562,8 @@ def build_route_record(
         "resolved_by": resolved_by,
         "route": route,
         "reached_generation": bool(reached_generation),
+        # Which event the answer was built from, null where the question was about the present.
+        # Recorded for the reason the Fact Packet records the sector already selected: an answer
+        # that cannot be traced to the evidence it came from cannot be checked afterwards.
+        "subject_event_id": None if subject_event_id is None else str(subject_event_id),
     }
