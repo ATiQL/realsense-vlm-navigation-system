@@ -139,9 +139,30 @@ def _format_measured_facts(fact_packet: Mapping[str, Any]) -> str:
 def build_baseline_prompt(condition: str, fact_packet: Mapping[str, Any]) -> str:
     """Builds the offline prompt for a comparison condition.
 
-    The only difference between C0 and C1 is whether the measured facts are supplied. Task,
-    response shape and wording are otherwise identical, so a difference in their results is
-    attributable to grounding rather than to prompt design.
+    C0 and C1 receive the same task, the same response shape and the same intent line. They differ
+    in the measured facts, which only C1 is given, and in the one clause of the preamble that refers
+    to them: C0 is told to estimate what it can, C1 to use the supplied measurements as it sees fit.
+    That clause cannot be made identical, because it names something only one condition has. A
+    difference between the two arms is therefore attributable to grounding together with the
+    instruction grounding requires, and not to any other aspect of prompt design.
+
+    Until 3 September 2026 this said the wording was otherwise identical and that a difference was
+    attributable to grounding rather than to prompt design. It is not identical, and the clause that
+    differs sits exactly on the axis Table 5-11 measures, so the sentence overstated the parallelism
+    where it mattered most. Chapter 5 section 5.6.5 already reports the consequence correctly: C1 has
+    been given the values in its prompt, so its distance error is a transcription outcome rather than
+    an estimation one, and neither table should be read as a single ranking across conditions.
+
+    **What C1 is not told.** The facts block renders each object's label, bearing and distance, and
+    each sector's status and clearance. It does not render `motion_state`. Verified 3 September 2026:
+    `determine_authority` returns the same decision for STATIONARY, MOVING and UNCONFIRMED at one
+    distance, so C1 loses nothing on `action_agrees`, which is the only action measure. It cannot
+    write a motion-aware advisory sentence, and no measure reads the advisory sentence.
+
+    **What C1 is told that C2 is not.** All three sectors, where C2 receives only the facts its
+    profile selects. This does not reach C2's released numbers, every displayed value being
+    substituted by the renderer from the Fact Packet, but it means C1 to C2 is not purely the
+    addition of the gate. Chapter 5 should say so where the condition design is stated.
     """
     if condition not in OFFLINE_CONDITIONS:
         raise ValueError(f"{condition} is not an offline comparison condition")
