@@ -632,7 +632,7 @@ def main():
              "so the run can be replayed under other conditions with identical input",
     )
     default_catalogue = Path(__file__).resolve().parents[1] / "config" / "hdsg_request_catalogue.v1.json"
-    default_route_grammar = Path(__file__).resolve().parents[1] / "config" / "hdsg.question_route.v1.gbnf"
+    default_route_grammar = Path(__file__).resolve().parents[1] / "config" / "hdsg.question_route.v2.gbnf"
     ap.add_argument("--request_catalogue", type=Path, default=default_catalogue)
     ap.add_argument("--route_grammar", type=Path, default=default_route_grammar,
                     help="the question admission classifier constraint")
@@ -1225,12 +1225,18 @@ def main():
             # hdsg.question_record.v1 admits in neither, so every question asked in this mode wrote
             # a record the frozen schema refused. The mode exists for the evaluation comparison, so
             # those are exactly the records a claim would rest on.
-            return str(raw).strip(), None, "UNCONSTRAINED_DIAGNOSTIC", True, "UNGATED"
+            return str(raw).strip(), None, "UNCONSTRAINED_DIAGNOSTIC", True, "UNGATED", None
+
+        # None unless the classifier runs and reports one. A request for a fresh look settled by
+        # the keyword filter never reaches the classifier, so no subject is reported for it, and
+        # the word forms in `refers_to_past` are then the only signal. A fresh look is a control
+        # request rather than a question about a moment, so nothing is lost.
+        classifier_subject = None
 
         # The admission classifier. Reached unless the keyword filter already recognised a request
-        # for a fresh look. The grammar admits three tokens and nothing else, so a crafted question
-        # can at worst be admitted when it should have been declined, and an admitted question is
-        # still answered through the unchanged gate.
+        # for a fresh look. The grammar admits a closed set of tokens in each of its two fields and
+        # nothing else, so a crafted question can at worst be routed wrongly, and an admitted
+        # question is still answered through the unchanged gate.
         if route is None:
             # The classifier is safe to point at the person's raw text only because the decoder
             # cannot emit anything outside the three tokens. Without the constraint the call is an
@@ -1254,26 +1260,53 @@ def main():
                                      timeout=float(getattr(args, "vlm_timeout_s", 20.0)))
             except Exception as error:
                 print(f"[hdsg] question classification failed: {error}")
-                return questions.OUT_OF_SCOPE_TEXT, None, "ADMISSION_CLASSIFIER", False, "CATALOGUE_REPLY"
-            route, parse_error = questions.parse_route(raw_route)
+                return questions.OUT_OF_SCOPE_TEXT, None, "ADMISSION_CLASSIFIER", False, "CATALOGUE_REPLY", None
+            route, classifier_subject, parse_error = questions.parse_route(raw_route)
             resolved_by = "ADMISSION_CLASSIFIER"
             if route is None:
                 # A reply the grammar should have made impossible. Declining is the conservative
                 # outcome, since an unreadable admission decision is no decision at all.
                 print(f"[hdsg] admission reply unreadable: {parse_error}")
-                return questions.OUT_OF_SCOPE_TEXT, None, resolved_by, False, "CATALOGUE_REPLY"
+                return questions.OUT_OF_SCOPE_TEXT, None, resolved_by, False, "CATALOGUE_REPLY", None
 
         if route == "OUT_OF_SCOPE":
-            return questions.OUT_OF_SCOPE_TEXT, route, resolved_by, False, "CATALOGUE_REPLY"
+            return questions.OUT_OF_SCOPE_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None
         if route == "REASSESS":
             # Handed to the existing control rather than answered. The main loop owns the
             # reassessment state machine, so the worker only reports the redirection.
-            return questions.REASSESS_TEXT, route, resolved_by, False, "CATALOGUE_REPLY"
+            return questions.REASSESS_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None
 
         fact_packet = request["fact_packet"]
-        # Set where the question is about a moment that has already passed, in which case the packet
-        # above is the retained one for that event rather than one built at the moment of typing.
-        past_prefix = request.get("past_prefix")
+        image = request["image"]
+        past_prefix = None
+        subject_event_id = None
+
+        # A question about something that has already happened is answered from the retained event
+        # rather than from the frame in front of the camera. The walker stops, the person looks
+        # around, and by the time the question is typed the obstruction is out of frame; answering
+        # from a fresh packet described an empty corridor and offered it as the reason.
+        #
+        # The two signals are combined as a union in `is_about_the_past`. The word forms stand on
+        # their own, which is what answers the question when the classifier reply cannot be read,
+        # and the classifier catches the phrasings the forms miss.
+        if questions.is_about_the_past(question, classifier_subject):
+            subject = questions.subject_from_candidates(
+                question, request.get("candidates") or {})
+            if subject is None:
+                # The frames are retained for a bounded window and an event without its frame
+                # cannot be answered from, so the walker says it no longer has that moment rather
+                # than answering about a different one. Deliberately not the out-of-scope decline:
+                # a question about the walker own behaviour is in scope.
+                return (questions.NO_RETAINED_EVENT_TEXT, route, resolved_by, False,
+                        "CATALOGUE_REPLY", None)
+            key = next(name for name, packet in (request.get("candidates") or {}).items()
+                       if packet is subject)
+            fact_packet = subject
+            image = request["candidate_images"][key]
+            past_prefix = questions.past_answer_prefix(
+                subject, questions.seconds_since(subject, datetime.now(timezone.utc)))
+            subject_event_id = subject["identity"]["event_id"]
+
         answer_entry = request_catalogue["question_answer"]
 
         # No requirement set is supplied, so build_prompt_packet runs its own More detail
@@ -1300,7 +1333,7 @@ def main():
             _image_transform(PRIMARY_ENCODING, args.jpeg_quality, args.image_size))
 
         candidate, failure_codes, raw_response, scored_assertions = generate_candidate(
-            fact_packet, prompt_packet, request["image"],
+            fact_packet, prompt_packet, image,
             questions.build_answer_instruction(
                 question, str(answer_entry["fixed_instruction"])
             ),
@@ -1343,7 +1376,7 @@ def main():
         mode = verification["release_mode"]
         if mode != "VLM_ACCEPTED":
             mode = f"{mode} · {verification['primary_reason_code']}"
-        return answer, route, resolved_by, True, mode
+        return answer, route, resolved_by, True, mode, subject_event_id
 
     def question_worker():
         """Answers typed questions on their own thread.
@@ -1359,19 +1392,20 @@ def main():
             except Empty:
                 continue
             try:
-                answer, route, resolved_by, reached, mode = answer_question(request)
+                (answer, route, resolved_by, reached, mode,
+                 subject_event_id) = answer_question(request)
             except Exception as error:
                 print(f"[hdsg] question handling failed: {error}")
-                answer, route, resolved_by, reached, mode = (
+                answer, route, resolved_by, reached, mode, subject_event_id = (
                     questions.OUT_OF_SCOPE_TEXT, request["route"], request["resolved_by"],
-                    False, "DETERMINISTIC_FALLBACK",
+                    False, "DETERMINISTIC_FALLBACK", None,
                 )
             record("question_record", questions.build_route_record(
                 request["question"], route, resolved_by, reached,
                 # Null unless the question was about a moment that had already passed, in which
                 # case it names the event the answer was built from. An answer that cannot be
                 # traced to the evidence behind it cannot be checked afterwards.
-                subject_event_id=request.get("subject_event_id"),
+                subject_event_id=subject_event_id,
             ))
             if web_ui is not None:
                 web_ui.publish_chat_turn(request["question"], answer, route=route, mode=mode)
@@ -1844,51 +1878,20 @@ def main():
                 keyword_route = questions.classify_keywords(question)
                 resolved_by = "KEYWORD_FILTER" if keyword_route else "ADMISSION_CLASSIFIER"
 
-                # A question about something that has already happened is answered from the
-                # retained event rather than from the frame in front of the camera. The walker
-                # stops, the person looks around, and by the time the question is typed the
-                # obstruction is out of frame; answering from a fresh packet described an empty
-                # corridor and called it the reason.
-                subject = (
-                    questions.select_subject_event(question, recent_events)
-                    if questions.refers_to_past(question) else None
-                )
-                if questions.refers_to_past(question) and subject is None:
-                    # The frames are retained for a bounded window and an event without its frame
-                    # cannot be answered from, so the walker says it no longer has that moment
-                    # rather than answering about a different one.
-                    web_ui.publish_chat_turn(
-                        question, questions.NO_RETAINED_EVENT_TEXT, route=None)
-                    record("question_record", questions.build_route_record(
-                        question, None, "MEASUREMENT_PRECHECK", False
-                    ))
-                    continue
-                if subject is not None:
-                    subject_observation = subject["identity"]["observation_id"]
-                    subject_seconds = questions.seconds_since(
-                        subject, datetime.now(timezone.utc))
-                    try:
-                        question_q.put_nowait({
-                            "question": question,
-                            "route": keyword_route,
-                            "resolved_by": resolved_by,
-                            "fact_packet": subject,
-                            "image": observation_images[subject_observation].copy(),
-                            "past_prefix": questions.past_answer_prefix(
-                                subject, subject_seconds),
-                            "subject_event_id": subject["identity"]["event_id"],
-                        })
-                    except Full:
-                        web_ui.publish_chat_turn(
-                            question,
-                            "I am still working through the previous questions. Ask again in a "
-                            "moment.",
-                            route=None,
-                        )
-                        record("question_record", questions.build_route_record(
-                            question, None, "QUEUE_FULL", False
-                        ))
-                    continue
+                # The events a question about the past could be about, with the frame each was
+                # decided from. Held now rather than looked up later: the subject is only known
+                # once the classifier has answered, on the question worker thread, and by then the
+                # retention window may have dropped the frame. At most five entries, so this is
+                # bounded where holding the whole window per question would not be.
+                candidates = questions.candidate_subject_events(recent_events)
+                candidate_images = {
+                    key: observation_images[packet["identity"]["observation_id"]].copy()
+                    for key, packet in candidates.items()
+                    if packet["identity"]["observation_id"] in observation_images
+                }
+                candidates = {
+                    key: packet for key, packet in candidates.items() if key in candidate_images
+                }
 
                 packet = create_fact_packet(
                     "MORE_DETAIL", "MORE_DETAIL", "USER_REQUESTED", latest_observation_id,
@@ -1912,6 +1915,8 @@ def main():
                         "resolved_by": resolved_by,
                         "fact_packet": packet,
                         "image": observation_images[latest_observation_id].copy(),
+                        "candidates": candidates,
+                        "candidate_images": candidate_images,
                     })
                 except Full:
                     web_ui.publish_chat_turn(

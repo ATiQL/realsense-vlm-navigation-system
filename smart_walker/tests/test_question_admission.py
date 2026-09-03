@@ -77,23 +77,42 @@ class ClassifierReply(unittest.TestCase):
     def test_each_admitted_token_parses(self):
         for route in questions.ROUTES:
             with self.subTest(route=route):
-                parsed, error = self.reply(schema_version=questions.ROUTE_SCHEMA, route=route)
+                parsed, subject, error = self.reply(
+                    schema_version=questions.ROUTE_SCHEMA, route=route, subject="PRESENT")
                 self.assertEqual(parsed, route)
+                self.assertEqual("PRESENT", subject)
                 self.assertIsNone(error)
 
     def test_a_withdrawn_topic_token_is_rejected(self):
         """A model still emitting the old eight-token set is a misconfiguration, not an answer."""
-        parsed, error = self.reply(schema_version=questions.ROUTE_SCHEMA, route="EXPLAIN_DECISION")
+        parsed, _subject, error = self.reply(
+            schema_version=questions.ROUTE_SCHEMA, route="EXPLAIN_DECISION", subject="PRESENT")
         self.assertIsNone(parsed)
         self.assertIn("unknown route", error)
 
     def test_a_reply_carrying_another_schema_is_rejected(self):
-        parsed, error = self.reply(schema_version="hdsg.vlm_caption.v1", route="IN_SCOPE")
+        parsed, _subject, error = self.reply(
+            schema_version="hdsg.vlm_caption.v1", route="IN_SCOPE", subject="PRESENT")
         self.assertIsNone(parsed)
         self.assertIn("schema", error)
 
+    def test_an_unreadable_subject_does_not_make_the_route_unreadable(self):
+        """A good route with a bad subject is answered, about the present, rather than declined.
+
+        The word forms in `refers_to_past` stand on their own, so the question is treated exactly as
+        it was before the subject field existed. Declining it would turn a field that can only widen
+        what the walker answers into one that can refuse a question outright.
+        """
+        for subject in ("LATER", "", None, 7):
+            with self.subTest(subject=subject):
+                parsed, reported, error = self.reply(
+                    schema_version=questions.ROUTE_SCHEMA, route="IN_SCOPE", subject=subject)
+                self.assertEqual("IN_SCOPE", parsed)
+                self.assertIsNone(reported)
+                self.assertIsNone(error)
+
     def test_text_that_is_not_json_is_rejected(self):
-        parsed, error = questions.parse_route("IN_SCOPE")
+        parsed, _subject, error = questions.parse_route("IN_SCOPE")
         self.assertIsNone(parsed)
         self.assertIn("not JSON", error)
 
@@ -134,7 +153,7 @@ class TelemetryRecord(unittest.TestCase):
     def test_the_record_does_not_claim_the_reply_schema(self):
         """Two objects shared one schema name until 23 August 2026.
 
-        `hdsg.question_route.v1` describes the classifier's two-field reply and admits nothing
+        `hdsg.question_route.v2` describes the classifier's two-field reply and admits nothing
         else, so this seven-field record failed validation against the name it stamped on itself.
         Any conformance test that checks a record against its declared schema would have caught it.
         """

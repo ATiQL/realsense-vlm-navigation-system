@@ -1,0 +1,41 @@
+# Admission classifier constraint.
+#
+# The grammar admits a closed set of tokens in each of two fields and nothing else. This is what
+# makes the classifier safe to point at the user's raw text: the model reads free text, but the
+# decoder cannot emit anything outside the closed sets, so a crafted message can at worst be routed
+# wrongly. It cannot cause the classifier to produce content.
+#
+# `subject` was added in v2 on 3 September 2026. It decides which event the question is about, not
+# which facts of an event may be described, so the paragraph below still holds: no token here
+# selects a subset of a Fact Packet. A closed set of word forms in the code decides EARLIER on its
+# own, so this field can only widen the set of questions treated as being about the past.
+#
+# The eight topic tokens this grammar carried until 23 August 2026 were withdrawn with the topic
+# routing itself. Only IN_SCOPE reaches the answer pipeline, and it reaches it with the whole Fact
+# Packet, so no token here selects which facts may be described.
+#
+# Frozen in hdsg.schemas.v5 alongside hdsg.question_route.v2 and its two fixtures. Until 23 August
+# 2026 this comment said the artifact awaited a future schema set; all three had already been
+# issued.
+#
+# The three tokens below are written out in four places: this grammar, the enum in
+# hdsg.question_route.v2.schema.json, ROUTES in hdsg_questions, and the fixtures.
+# tests/test_question_route_grammar.py fails if they disagree. Adding an outcome to the code alone
+# leaves it unreachable, since the decoder cannot emit it; adding it here alone has every reply
+# rejected and every question answered as out of scope. Neither shows up as an error.
+
+root ::= ws "{" ws schema-field "," ws route-field "," ws subject-field ws "}" ws
+
+schema-field ::= "\"schema_version\"" ws ":" ws "\"hdsg.question_route.v2\""
+route-field ::= "\"route\"" ws ":" ws route
+subject-field ::= "\"subject\"" ws ":" ws subject
+
+# The alternation is kept on one line. This llama.cpp build's GBNF parser ends a rule at the
+# newline, so a continuation line beginning with "|" is read as a new rule and the whole grammar is
+# rejected with "Failed to parse grammar".
+route ::= "\"IN_SCOPE\"" | "\"REASSESS\"" | "\"OUT_OF_SCOPE\""
+
+# One line, for the parser reason given above.
+subject ::= "\"PRESENT\"" | "\"EARLIER\""
+
+ws ::= [ \t\n\r]*

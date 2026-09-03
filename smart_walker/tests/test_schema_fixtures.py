@@ -37,7 +37,7 @@ FAULT_LOCATIONS = {
         "response_constraints/visual_only_observations_allowed",
         "response_constraints/max_visual_observations"},
     "hdsg.question_record.v1.unknown_stage.json": {"resolved_by"},
-    "hdsg.question_route.v1.unknown_route.json": {"route"},
+    "hdsg.question_route.v2.unknown_route.json": {"route"},
     # An accepted release cannot carry the reason a caption was refused.
     "hdsg.release.v2.accepted_fallback_code.json": {
         "verification/primary_reason_code", "verification/reason_codes/0"},

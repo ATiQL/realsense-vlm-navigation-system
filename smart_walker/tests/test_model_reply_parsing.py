@@ -72,7 +72,8 @@ class TheThreeReplyParsers(unittest.TestCase):
                 self.assertEqual(["RG_PARSE_FAILURE"], codes)
 
     def test_the_question_router_reports_a_parse_failure(self):
-        route, reason = questions.parse_route('{"schema_version": "x", "route": NaN}')
+        route, _subject, reason = questions.parse_route(
+            '{"schema_version": "x", "route": NaN}')
         self.assertIsNone(route)
         self.assertIn("not JSON", reason)
 

@@ -205,7 +205,11 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
         "what is on my left?", "IN_SCOPE", "ADMISSION_CLASSIFIER", True)
     unknown_stage["resolved_by"] = "TIER_0_KEYWORD"
 
-    unknown_route = {"schema_version": questions.ROUTE_SCHEMA, "route": "OBJECT_QUERY"}
+    # The route is outside the enum and the subject inside it, so the fixture fails on the field
+    # it is meant to fail on. A fixture invalid in two places passes a test that only looks for
+    # invalidity and stops proving which rule caught it.
+    unknown_route = {"schema_version": questions.ROUTE_SCHEMA, "route": "OBJECT_QUERY",
+                     "subject": "PRESENT"}
 
     # An unscoreable event has read no reply, so it can carry no measure. Giving it one is exactly
     # the favourable reading section 5.6.1 forbids, and it is a rule across fields rather than a bad
@@ -218,7 +222,7 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
         ("hdsg.fact_packet.v2.stationary_box.json", stationary),
         ("hdsg.prompt_packet.v2.automatic_visuals.json", automatic_visuals),
         ("hdsg.question_record.v1.unknown_stage.json", unknown_stage),
-        ("hdsg.question_route.v1.unknown_route.json", unknown_route),
+        ("hdsg.question_route.v2.unknown_route.json", unknown_route),
         ("hdsg.release.v2.accepted_fallback_code.json", accepted_fallback_code),
         ("hdsg.vlm_caption.v1.extra_action.json", extra_action),
         ("hdsg.baseline_scored_event.v1.unscoreable_measure.json", scored_unscoreable),
@@ -270,7 +274,7 @@ def main():
         (written if directory == VALID else faults).append(name)
     print("regenerated: " + ", ".join(written))
     print("regenerated with one fault each: " + ", ".join(faults))
-    print("hdsg.question_route.v1.json is left alone; it is a classifier reply, not a runtime record.")
+    print("hdsg.question_route.v2.json is left alone; it is a classifier reply, not a runtime record.")
     print("Then: python scripts/generate_manifest.py")
 
 

@@ -54,7 +54,7 @@ class ManifestTests(unittest.TestCase):
                      for entry in generate_manifest.described_files(manifest)}
         expected = {path.name for path in SCHEMAS.glob("hdsg.*.schema.json")} | {
             "hdsg.vlm_caption.v1.gbnf",
-            "hdsg.question_route.v1.gbnf",
+            "hdsg.question_route.v2.gbnf",
             "hdsg_request_catalogue.v1.json",
         }
         self.assertEqual(set(), expected - described,
@@ -71,7 +71,7 @@ class ManifestTests(unittest.TestCase):
     def test_a_changed_file_is_detected(self):
         """The property the whole file rests on. Verified by changing a described file rather than
         by trusting that the comparison happens."""
-        target = SCHEMAS / "hdsg.question_route.v1.schema.json"
+        target = SCHEMAS / "hdsg.question_route.v2.schema.json"
         original = target.read_bytes()
         try:
             target.write_bytes(original + b"\n")

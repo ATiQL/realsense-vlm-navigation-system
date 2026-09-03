@@ -16,7 +16,7 @@
     "The visual-observation label screen moved into the composed validator. The templated validator checked labels against the action, commentary and prohibited-instruction expressions and the composed one did not, so removing the templated gate would have dropped the check. A label is rendered into the release as prose and is screened as prose.",
     "The prompt packet recorded max_tokens from the templated budget while the composed call sent the caption budget, so the recorded value was 220 where 400 was sent. This is the third defect of that class, after the system prompt digest and the constraint digest, and all three came of a field being populated with the wrong value rather than left absent.",
     "build_release no longer takes a candidate. It renders the deterministic account for the idle state, the pending state and every rejection, and hdsg_composed.build_composed_release calls it for the authority block before substituting an accepted caption's content.",
-    "hdsg.question_record.v1 added 23 August 2026. The telemetry record written for each typed question previously stamped itself hdsg.question_route.v1, the schema of the classifier's two-field reply, and failed validation against it. The reply schema is unchanged in shape; its enumeration went from eight topic tokens to three admission tokens when topic routing was withdrawn the same day, which is why its digest and the grammar's have moved.",
+    "hdsg.question_record.v1 added 23 August 2026. The telemetry record written for each typed question previously stamped itself hdsg.question_route.v2, the schema of the classifier's two-field reply, and failed validation against it. The reply schema is unchanged in shape; its enumeration went from eight topic tokens to three admission tokens when topic routing was withdrawn the same day, which is why its digest and the grammar's have moved.",
     "observation.depth_valid_fraction added 23 August 2026, optional so archives recorded before that date still validate. It replaces a low-light flag that was written as False on every frame; the share of the reasoning band carrying a usable depth reading separated the backlit staircase captures from ordinary room frames where mean brightness did not, the backlit frames being the brighter of the two.",
     "The request catalogue's recorded digest was reissued on 23 August 2026 without a schema-set bump. The edit touched only two _note fields, which no code reads: the question_answer note was cut from five sentences of withdrawn-feature history to the one fact a maintainer cannot get from the code, and the unconstrained_diagnostic note was corrected to say that the mode retains its safety system prompt and therefore measures the architecture against prompting alone rather than against a bare model. No prompt text, instruction or identifier changed, so no run's behaviour differs across the two digests. Provenance does not rest on this manifest in any case: the runtime hashes the catalogue itself into request_catalogue_hash on every run.",
     "The `enabled` flag was removed from the three request profiles on 23 August 2026, and the digest reissued again. It was never set false in any revision of the catalogue, nothing wrote it, and the two blocks added later never carried it, so it described a capability the system did not have. Channels are switched with --answer_questions and --unconstrained, which the run header records. The startup check was extended in the same commit to cover the whole file rather than the three request profiles alone, and was extracted from main so that it can be tested; it could not be before, being one branch inside a function that opens a camera.",
@@ -35,7 +35,7 @@
     "configuration_id is removed from hdsg.release.v2 on 24 August 2026. It was the literal hdsg_config.v1 and had been since the first commit, 2f3e5a6, so it identified nothing. This is the fault that removed software_version and rule_set_version the day before. The fact packet a release names already carries configuration_hash, computed from the configuration file, alongside the same code_version.",
     "The invalid fixtures are generated from the valid records on 24 August 2026, one named fault each. Written by hand, four of the six were skeletons carrying the fault in one block and an empty object everywhere else, so they were refused for dozens of missing required properties and the named fault was one line in the noise. A schema loosened to admit that fault would have gone on rejecting them. Demonstrated: removing the automatic profile rule from hdsg.prompt_packet.v2 leaves the old assertion passing and fails the new one.",
     "The three profile rules in hdsg.prompt_packet.v2 still fixed max_reason_clauses, which was removed from response_constraints on 23 August 2026. additionalProperties is false there, so the field could not appear and the constraint could never apply. Removed 24 August 2026.",
-    "hdsg.baseline_scored_event.v1 added 3 September 2026. It is the record hdsg_replay writes for each offline event under C0 and C1, and the file Chapter 5's Table 5-9 and Table 5-11 are computed from. It had no schema and stamped itself hdsg.baseline_response.v1, which named the model reply it was scoring rather than its own shape, the same fault that separated hdsg.question_record.v1 from hdsg.question_route.v1 on 23 August 2026. Writing the schema also forced the two branches of score_baseline_event to agree: the unscoreable branch had omitted cause_detail, cause_named_fact_id, advisory_text and schema_version, so the records that went unlabelled were exactly the unscoreable ones section 5.6.1 requires to be reported."
+    "hdsg.baseline_scored_event.v1 added 3 September 2026. It is the record hdsg_replay writes for each offline event under C0 and C1, and the file Chapter 5's Table 5-9 and Table 5-11 are computed from. It had no schema and stamped itself hdsg.baseline_response.v1, which named the model reply it was scoring rather than its own shape, the same fault that separated hdsg.question_record.v1 from hdsg.question_route.v2 on 23 August 2026. Writing the schema also forced the two branches of score_baseline_event to agree: the unscoreable branch had omitted cause_detail, cause_named_fact_id, advisory_text and schema_version, so the records that went unlabelled were exactly the unscoreable ones section 5.6.1 requires to be reported."
   ],
   "files": [
     {
@@ -54,9 +54,9 @@
       "sha256": "791b791a8ec4bb7ff7e031a0cbf99584a9790ce8d5c40efb0e4d6d7712aa2e9d"
     },
     {
-      "record_schema": "hdsg.question_route.v1",
-      "path": "hdsg.question_route.v1.schema.json",
-      "sha256": "3eb005c8fe8e319e38ba441de9f62a4a80692c0682eef31f3163f895dae1ffd0"
+      "record_schema": "hdsg.question_route.v2",
+      "path": "hdsg.question_route.v2.schema.json",
+      "sha256": "655a37c3d0216c710cc19fafe67ea2fb9c01a1b96aaf6fce534a7f2d29a49f49"
     },
     {
       "record_schema": "hdsg.question_record.v1",
@@ -79,9 +79,9 @@
       "sha256": "02a7cf737ab07ac543e21ff302db3846458a5daeb586693797e89c554b6708e7"
     },
     {
-      "record_schema": "hdsg.question_route.v1",
-      "path": "../config/hdsg.question_route.v1.gbnf",
-      "sha256": "a546f0fc53887810fd5fcfb1c991cb545e37d2d127d5ce094e574df2aab309f2"
+      "record_schema": "hdsg.question_route.v2",
+      "path": "../config/hdsg.question_route.v2.gbnf",
+      "sha256": "15bfa0d75d4f2c05c259add52e1b50bdb5bbe3bd2721c4a73b602f27ec0d88d2"
     },
     {
       "record_schema": "hdsg.request_catalogue.v1",

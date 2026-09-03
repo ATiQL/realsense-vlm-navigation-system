@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hdsg.local/schemas/hdsg.question_route.v2.schema.json",
+  "title": "HDSG Question Route v2",
+  "description": "The admission classifier output. A typed question is read by this call, whose grammar admits a closed set of tokens in each of two fields, so the classifier decides only how to route the message and never produces content. `route` decides whether the message is about the surroundings at all; IN_SCOPE admits it to the unchanged answer pipeline with the whole Fact Packet available. The topic routing that once selected a subset of facts was withdrawn on 23 August 2026, because the entailment gate already checks after generation what the routing was guessing at before it. `subject` was added in v2 on 3 September 2026 and decides which event the question is about: a question about something the walker has already done is answered from the retained Fact Packet of that event rather than from a packet built at the moment of typing. It selects an event, never a subset of the facts within one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "route",
+    "subject"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "hdsg.question_route.v2"
+    },
+    "route": {
+      "enum": [
+        "IN_SCOPE",
+        "REASSESS",
+        "OUT_OF_SCOPE"
+      ]
+    },
+    "subject": {
+      "enum": [
+        "PRESENT",
+        "EARLIER"
+      ],
+      "description": "Whether the message asks about the scene as it stands or about a moment that has already passed. A closed set of word forms in `hdsg_questions.refers_to_past` decides EARLIER on its own, so this field can only widen the set of questions treated as being about the past, never narrow it: the forms catch the conventional phrasings and the model catches the rest."
+    }
+  }
+}

@@ -62,6 +62,84 @@ class AQuestionAboutThePastIsRecognised(unittest.TestCase):
                 self.assertFalse(questions.refers_to_past(question))
 
 
+class TheModelAndTheFormsAreCombinedAsAUnion(unittest.TestCase):
+    """The forms alone were too narrow, raised by Atiq on 3 September 2026.
+
+    "how come we are not moving" and "what made you halt" are questions about a past moment and
+    carry none of the forms. The classifier reply gained a `subject` field in
+    hdsg.question_route.v2 for that reason. The two signals are combined as a union, so the forms
+    are a floor the model can raise and never a ceiling.
+    """
+
+    def test_a_phrasing_the_forms_miss_is_caught_by_the_model(self):
+        for question in ("how come we are not moving", "what made you halt",
+                         "any reason for the pause", "explain that manoeuvre"):
+            with self.subTest(question=question):
+                self.assertFalse(questions.refers_to_past(question))
+                self.assertTrue(questions.is_about_the_past(question, "EARLIER"))
+
+    def test_the_model_cannot_veto_a_form_that_is_there(self):
+        """A model answering PRESENT to "why did we stop" does not get to override the word."""
+        self.assertTrue(questions.is_about_the_past("why did we stop", "PRESENT"))
+
+    def test_no_reply_from_the_model_leaves_the_forms_standing(self):
+        """The classifier is not reached when the keyword filter settles a request for a fresh look,
+        and a reply whose subject cannot be read reports None."""
+        self.assertTrue(questions.is_about_the_past("why did we stop", None))
+        self.assertFalse(questions.is_about_the_past("what is ahead", None))
+
+    def test_a_present_question_stays_present_under_both_signals(self):
+        for subject in (None, "PRESENT"):
+            with self.subTest(subject=subject):
+                self.assertFalse(questions.is_about_the_past("what is ahead", subject))
+
+
+class TheCandidateEventsAreBoundedAndPrecomputed(unittest.TestCase):
+    """The subject is only known once the classifier has answered, on the question worker thread,
+    and by then the retention window may have dropped the frame the event was decided from. The
+    candidates are therefore held at enqueue time. At most five, so this is bounded where holding
+    the whole window per question would not be.
+    """
+
+    def setUp(self):
+        self.history = [event("PROCEED", "evt_1", 20.0),
+                        event("STOP", "evt_2", 14.0),
+                        event("REDIRECT", "evt_3", 9.0),
+                        event("PROCEED", "evt_4", 2.0)]
+        self.candidates = questions.candidate_subject_events(self.history)
+
+    def test_one_entry_per_decision_plus_the_last_change(self):
+        self.assertEqual({"PROCEED", "STOP", "REDIRECT", "CHANGE"}, set(self.candidates))
+
+    def test_never_more_than_five(self):
+        """Four decisions exist, so five is the ceiling however long the history is."""
+        self.assertLessEqual(len(self.candidates), 5)
+
+    def test_the_most_recent_event_carrying_each_decision_is_kept(self):
+        self.assertEqual("evt_4", self.candidates["PROCEED"]["identity"]["event_id"])
+
+    def test_the_change_entry_is_the_last_change_of_decision(self):
+        self.assertEqual("evt_4", self.candidates["CHANGE"]["identity"]["event_id"])
+
+    def test_an_empty_history_yields_no_candidates(self):
+        self.assertEqual({}, questions.candidate_subject_events([]))
+
+    def test_selecting_from_the_candidates_matches_the_named_action(self):
+        chosen = questions.subject_from_candidates("why did we stop", self.candidates)
+        self.assertEqual("evt_2", chosen["identity"]["event_id"])
+
+    def test_selecting_with_no_action_named_takes_the_change(self):
+        chosen = questions.subject_from_candidates("what happened", self.candidates)
+        self.assertEqual("evt_4", chosen["identity"]["event_id"])
+
+    def test_an_action_the_history_does_not_hold_falls_back_to_the_change(self):
+        chosen = questions.subject_from_candidates("why did we slow down", self.candidates)
+        self.assertEqual("evt_4", chosen["identity"]["event_id"])
+
+    def test_selecting_from_nothing_returns_nothing(self):
+        self.assertIsNone(questions.subject_from_candidates("why did we stop", {}))
+
+
 class TheActionAQuestionNamesIsRead(unittest.TestCase):
 
     def test_each_action_is_recognised_from_ordinary_wording(self):
