@@ -152,15 +152,22 @@ class TheSceneReasonKeepsSetMembership(unittest.TestCase):
 
 class AnUnscoreableBindingIsNotAPass(unittest.TestCase):
 
-    def test_a_packet_with_no_causal_fact_cannot_score_binding(self):
-        """`binding([], "NONE")` carries a primary of None, and nothing may match it."""
+    def test_a_packet_with_no_causal_fact_is_unscoreable(self):
+        """`binding([], "NONE")` carries a primary of None, and nothing may match it.
+
+        This asserted UNRELATED_TRUE until 3 September 2026, which confirmed only that BINDING was
+        unreachable. Unreachable is the fault rather than the property: every resolvable reply then
+        landed in UNRELATED_TRUE, which is a mark against the arm on an event the deterministic side
+        had already declared unscoreable, and it depressed the offline arms on the primary measure.
+        """
         packet = redirect_scene()
         packet["deterministic"]["action_binding"] = {
             "primary_fact_id": None, "accepted_fact_ids": [], "source": "NONE",
             "scoreable": False, "unscoreable_reason": "no binding fact",
         }
         score = baselines.score_cause(reply(names_object("chair", "CENTRE")), packet)
-        self.assertEqual(baselines.CauseOutcome.UNRELATED_TRUE, score.outcome)
+        self.assertEqual(baselines.CauseOutcome.UNSCOREABLE, score.outcome)
+        self.assertEqual("no binding fact", score.detail)
 
 
 if __name__ == "__main__":

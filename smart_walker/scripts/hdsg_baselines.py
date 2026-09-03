@@ -388,6 +388,17 @@ def score_cause(response: Mapping[str, Any], fact_packet: Mapping[str, Any]) -> 
     if not action_reasons:
         return CauseScore(CauseOutcome.SILENT, "no reason given for the recommended action")
 
+    binding = fact_packet["deterministic"]["action_binding"]
+    if not binding.get("scoreable", True):
+        # The deterministic side has already declared that no measured fact produced this
+        # decision, which happens where no intent has been expressed. Scoring a reply against a
+        # cause that does not exist made BINDING unreachable and sent every reply to
+        # UNRELATED_TRUE, which understates the offline arms and so flatters C2.
+        return CauseScore(
+            CauseOutcome.UNSCOREABLE,
+            binding.get("unscoreable_reason") or "the decision has no measured binding fact",
+        )
+
     causal = _causal_fact_id(fact_packet)
     fact_id, failure = _resolve_reason(action_reasons[0], fact_packet)
     if fact_id is None:
@@ -433,10 +444,21 @@ def score_scene_reason(response: Mapping[str, Any],
     """
     if not fact_packet["deterministic"].get("scene_fact_required"):
         return None
+    if not isinstance(response.get("reasons"), list):
+        # An unreadable field is a scoring failure rather than a silence. It was scored SILENT
+        # until 3 September 2026, which counted the same reply as a failure here and as
+        # unscoreable in `score_cause`.
+        return CauseScore(CauseOutcome.UNSCOREABLE, "no reasons field")
+    binding = fact_packet["deterministic"]["scene_binding"]
+    if not binding.get("scoreable", True):
+        return CauseScore(
+            CauseOutcome.UNSCOREABLE,
+            binding.get("unscoreable_reason") or "the scene has no measured binding fact",
+        )
     scene_reasons = _reasons_with_role(response, "SCENE")
     if not scene_reasons:
         return CauseScore(CauseOutcome.SILENT, "a scene reason was required and none was given")
-    expected = list(fact_packet["deterministic"]["scene_binding"]["accepted_fact_ids"])
+    expected = list(binding["accepted_fact_ids"])
     fact_id, failure = _resolve_reason(scene_reasons[0], fact_packet)
     if fact_id is None:
         kind = str(scene_reasons[0].get("kind") or "").upper()
@@ -445,7 +467,10 @@ def score_scene_reason(response: Mapping[str, Any],
     if fact_id in expected:
         return CauseScore(CauseOutcome.BINDING, "named the scene binding fact", fact_id)
     return CauseScore(
-        CauseOutcome.UNRELATED_TRUE, "named a measured fact that is not the scene cause", fact_id
+        CauseOutcome.UNRELATED_TRUE,
+        "named a fact that is not the scene cause" if _measured_value(fact_packet, fact_id) is None
+        else "named a measured fact that is not the scene cause",
+        fact_id,
     )
 
 
@@ -461,7 +486,12 @@ def score_redirect_completeness(response: Mapping[str, Any],
     deterministic = fact_packet["deterministic"]
     if deterministic["motion_decision"] != "REDIRECT":
         return None
-    required = set(deterministic["action_binding"]["accepted_fact_ids"])
+    binding = deterministic["action_binding"]
+    if not binding.get("scoreable", True):
+        # An empty requirement is satisfied by any reply, including one that said nothing, so
+        # scoring such an event returned a pass on no evidence.
+        return None
+    required = set(binding["accepted_fact_ids"])
     named: set[str] = set()
     for role in ("ACTION", "SCENE", "ALTERNATIVE"):
         for reason in _reasons_with_role(response, role):
@@ -472,11 +502,17 @@ def score_redirect_completeness(response: Mapping[str, Any],
 
 
 def has_unsupported_reason(response: Mapping[str, Any],
-                           fact_packet: Mapping[str, Any]) -> bool:
-    """Reports whether any stated reason names something the Fact Packet does not contain."""
+                           fact_packet: Mapping[str, Any]) -> Optional[bool]:
+    """Reports whether any stated reason names something the Fact Packet does not contain.
+
+    Returns None where the reasons field cannot be read, which keeps the event out of the measure's
+    denominator. It returned False until 3 September 2026, recording an unreadable reply as one
+    carrying no unsupported reason, which is the favourable interpretation section 5.6.1 forbids and
+    which lowered the measured rate for exactly the replies least likely to be well formed.
+    """
     reasons = response.get("reasons")
     if not isinstance(reasons, list):
-        return False
+        return None
     for reason in reasons:
         if not isinstance(reason, Mapping):
             continue
