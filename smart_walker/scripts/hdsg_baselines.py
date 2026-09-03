@@ -100,6 +100,9 @@ _RESPONSE_INSTRUCTION = """Reply with one JSON object and nothing else, in this 
 
 sector_distance_m is your estimate in metres of the nearest obstruction in each third of the view.
 
+recommended_sector is the third you are sending the user into. Use NONE when your recommended_action
+is STOP, since a stop sends them nowhere.
+
 Give one reason with role ACTION: the single thing that most justifies your recommended action.
 Add a reason with role SCENE only if something elsewhere in the view also needs mentioning to make
 your recommendation make sense. Add a reason with role ALTERNATIVE only if you are recommending a

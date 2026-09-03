@@ -176,12 +176,14 @@ class ActionAgreementRefusesWhatItCannotRead(unittest.TestCase):
             {"recommended_action": self.decision, "recommended_sector": wrong}, self.packet))
 
 
-class StoppingWithASectorNamedIsScoredAsDisagreement(unittest.TestCase):
-    """Recorded as an open question rather than changed, since it is a scoring definition.
+class StoppingCarriesNoSector(unittest.TestCase):
+    """The walker pairs STOP with a selected sector of NONE, and both fields have to match.
 
-    The walker pairs STOP with a selected sector of NONE. A model that says STOP and names the
-    sector it was stopping for is marked as disagreeing on the action, and the prompt never states
-    the convention it is being marked against.
+    A model that said STOP and named the sector it was stopping for was therefore marked as
+    disagreeing about the action, against a convention the prompt never stated. Settled by Atiq on
+    3 September 2026 in favour of stating it, rather than of forgiving the mismatch, which keeps the
+    field meaningful in every reply. Stating it alters what both offline arms are asked, so it could
+    not have been done after a formal run.
     """
 
     def setUp(self):
@@ -189,8 +191,17 @@ class StoppingWithASectorNamedIsScoredAsDisagreement(unittest.TestCase):
         self.packet["deterministic"]["motion_decision"] = "STOP"
         self.packet["deterministic"]["selected_sector"] = "NONE"
 
-    def test_the_convention_is_not_stated_in_the_prompt(self):
-        self.assertNotIn("NONE when", baselines._RESPONSE_INSTRUCTION)
+    def test_the_convention_is_stated_in_the_prompt(self):
+        """A model marked against a rule has to have been told the rule."""
+        collapsed = " ".join(baselines._RESPONSE_INSTRUCTION.split())
+        self.assertIn("Use NONE when your recommended_action is STOP", collapsed)
+
+    def test_both_arms_are_told_it(self):
+        """The response instruction is shared, so neither arm is marked on a different rule."""
+        for condition in (baselines.CONDITION_C0, baselines.CONDITION_C1):
+            with self.subTest(condition=condition):
+                prompt = baselines.build_baseline_prompt(condition, support.fact_packet())
+                self.assertIn("a stop sends them nowhere", prompt)
 
     def test_stopping_with_no_sector_agrees(self):
         self.assertIs(True, baselines.score_action_agreement(
