@@ -1,131 +1,16 @@
-# Activate the venv and enter the application folder
+# Running HDSG
+
+All commands run in PowerShell from the `smart_walker` folder, with the RTX GPU and the
+Intel RealSense D455f connected.
+
+1) Activate the virtual environment and enter the application folder:
+
+```powershell
 & D:/Swinburne/PostGrad/PhD/Implementation/.venv/Scripts/Activate.ps1
 Set-Location D:/Swinburne/PostGrad/PhD/Implementation/smart_walker
-
-# Test the GPU is detected 
-
-## Start the local LLM server (CUDA on RTX)
-
-Use the launcher to start llama.cpp with GPU offload. You should see CUDA/cuBLAS in the logs and how many layers were offloaded to the GPU.
-
-PowerShell (from the `smart_walker` folder):
-
-```powershell
-# Use script defaults, or pass -ModelPath to a specific GGUF
-& .\scripts\start_llama_server.ps1 -NGL 28 -Ctx 2048 -Threads 8 -Port 8080
-
-# Example with explicit model path
-& .\scripts\start_llama_server.ps1 -ModelPath "models\llm\qwen2.5-7b-instruct\Qwen2.5-7B-Instruct-Q4_K_M.gguf" -NGL 28 -Ctx 2048 -Threads 8 -Port 8080
 ```
 
-Verify RTX usage:
-
-
-## True VLM (vision-language) live demo — retired, archived
-
-Development history only. `scripts\archive\vlm_realsense_live.py` was the stage 1 LLaVA-1.5 prototype
-described in the thesis's Chapter 4 development-progression table; it is superseded by the
-canonical Qwen3-VL client below and moved to `scripts\archive\` on 19 August 2026.
-
-For a synchronized, ChatGPT-video-style loop, use a vision-capable model/server (e.g., LLaVA 1.5 7B in llama.cpp vision build or a cloud VLM) and run the RealSense VLM client below.
-
-1) Start a VLM server (choose one):
-
-- Local (llama.cpp vision): download a LLaVA GGUF + mmproj and start the CUDA server via `scripts\start_llama_server.ps1`, pointing `-ModelPath` to the vision GGUF. Note: requires a llama.cpp build that supports images.
-- Cloud alternative: use an OpenAI-compatible endpoint (e.g., GPT-4o/mini) that accepts image parts in Chat Completions.
-
-2) Run the RealSense VLM client:
-
-```powershell
-# Historical. From repo root; sends 1 FPS frames with image+text messages
-python scripts\archive\vlm_realsense_live.py --endpoint http://127.0.0.1:8080 --model llava-1.5-7b --hz 1 --width 640 --height 480
-```
-
-Notes:
-- On 6 GB VRAM, prefer quantized models (Q4_K_M) and modest context to improve stability/latency.
-- If using cloud, set the endpoint accordingly and ensure your API key is configured per provider docs.
-
-Starting a local LLaVA (vision) server example:
-
-```powershell
-# Place files under models\llm\llava-1.5-7b\
-#  - llava-v1.5-7b-Q4_K_M.gguf (model)
-#  - llava-v1.5-mmproj-f16.gguf  (projector)
-
-& .\scripts\start_llama_server.ps1 `
-	-ModelPath "models\llm\llava-1.5-7b\llava-v1.5-7b-Q4_K_M.gguf" `
-	-MmprojPath "models\llm\llava-1.5-7b\llava-v1.5-mmproj-f16.gguf" `
-	-NGL 24 -Ctx 2048 -Threads 8 -Port 8080 -MainGpu 0 -Verbose
-```
-
-## Earlier stages, kept for the record
-
-Every command in this section is historical. All of these scripts were moved to `scripts\archive\`
-on 24 August 2026: nothing imports them and the canonical client does not use them. They are listed
-so that a run described in an earlier notebook can still be located.
-
-```powershell
-# Per frame detection and facts
-python scripts\archive\per_frame_facts.py
-
-# RealSense bag file
-python scripts\archive\realsense_bag_player.py --bag data/outdoors.bag --realtime true --save_one_pair
-
-# Depth estimation from a saved pair
-python scripts\archive\rgbd_facts_from_pair.py --rgb "outputs\bag_test\color.png" --depth "outputs\bag_test\depth_mm.png" --preset realsense_mm
-
-# Device check
-python scripts\archive\realsense_depth_test.py
-
-# RGBD mapping, offline
-python scripts\archive\rgbd_facts_with_mapping.py --rgb "outputs\bag_test\color.png" --depth "outputs\bag_test\depth_mm.png" --preset realsense_mm
-
-# Live stream estimation and mapping
-python scripts\archive\realsense_per_frame_facts.py --model yolov8n.pt --imgsz 640 --conf 0.25
-
-# Live stream risk estimation
-python scripts\archive\realsense_per_frame_with_risk.py --model yolov8n.pt --imgsz 640 --conf 0.25
-
-# Live stream risk estimation, direction input and a written caption
-python scripts\archive\only_realsense.py --model yolov8n.pt --imgsz 640 --conf 0.25 --half --json_hz 10 --json_pretty
-```
-
-`realsense_shared_control.py` belonged on this list and is the one exception. It stays in
-`scripts\` because the canonical client imports it for the camera, the detector and the depth
-measurements, but it can no longer be run on its own: the standalone prototype it carried was
-removed on 24 August 2026, for the reasons its header gives.
-
-
-# llava-1.5-7b
-## run the server
-& .\scripts\start_llama_server.ps1 -ModelPath "models\llm\llava-1.5-7b\llava-v1.5-7b-Q4_K_M.gguf" -MmprojPath "models\llm\llava-1.5-7b\llava-v1.5-7b-mmproj-model-f16.gguf" -NGL 24 -Ctx 2048 -Threads 8 -Port 8080 -MainGpu 0 -Verbose
-
-# run the RealSense VLM
-# Historical. Stage 2 prototype, retired, moved to scripts\archive\ on 19 August 2026.
-python scripts\archive\realsense_vlm_on_change.py `
-  --endpoint http://127.0.0.1:8080 `
-  --model llava-1.5-7b `
-  --width 640 --height 480 --fps 15 `
-  --image_size 256 --encode jpeg --jpeg_quality 60 `
-  --det_model yolov8n.pt --imgsz 448 --conf 0.25 --half `
-  --process_hz 2 `
-  --min_interval_s 0.6 `
-  --max_tokens 160 `
-  --warmup `
-  --show
-
-  
-## Qwen3-VL 4B (current local VLM)
-
-Replaces Qwen2.5-VL 3B: better spatial grounding and OCR at similar latency.
-Requires a llama.cpp build with Qwen3-VL mtmd support (b6800+; this repo ships b6937).
-
-`-NGL 99` puts all 37 layers plus the vision encoder on the GPU, which fits the
-3060's 6 GB with room for YOLOv8. Confirm the startup log shows
-`offloaded 37/37 layers to GPU` and `clip_ctx: CLIP using CUDA0 backend`; if it
-says CPU instead, see "CUDA runtime DLLs" below.
-
-1) Start the local llama.cpp server with Qwen3‑VL 4B:
+2) Start the local llama.cpp server with Qwen3-VL 4B:
 
 ```powershell
 & .\scripts\start_llama_server.ps1 `
@@ -134,18 +19,12 @@ says CPU instead, see "CUDA runtime DLLs" below.
   -NGL 99 -Ctx 2048 -Threads 8 -Port 8080 -MainGpu 0
 ```
 
-### CUDA runtime DLLs
+The server needs a llama.cpp build with Qwen3-VL support (b6800 or later; this repo ships b6937).
+`-NGL 99` puts all 37 layers plus the vision encoder on the GPU, which fits the 3060's 6 GB with
+room for YOLOv8. Confirm the startup log shows `offloaded 37/37 layers to GPU` and
+`clip_ctx: CLIP using CUDA0 backend`; if it says CPU instead, see "CUDA runtime DLLs" below.
 
-`ggml-cuda.dll` needs `cudart64_12.dll`, `cublas64_12.dll` and `cublasLt64_12.dll`
-beside it in `tools\llama_cpp\`. Without them the DLL fails to load *silently* and
-everything runs on CPU. They ship separately from the llama.cpp binaries, in
-`cudart-llama-bin-win-cuda-12.4-x64.zip` on the matching release. Verify with:
-
-```powershell
-.\tools\llama_cpp\llama-server.exe --version   # must print "found 1 CUDA devices"
-```
-
-3) Run the canonical HDSG client with the Intel RealSense D455f:
+3) In a second PowerShell window, repeat step 1, then start HDSG:
 
 ```powershell
 python scripts\realsense_vlm_on_change_qwen.py `
@@ -156,7 +35,6 @@ python scripts\realsense_vlm_on_change_qwen.py `
   --image_size 448 --jpeg_quality 70 `
   --det_model yolov8n.pt --imgsz 448 --conf 0.25 --half `
   --process_hz 8 `
-  --max_tokens 220 `
   --show `
   --debug_lanes
 ```
@@ -185,6 +63,17 @@ The recorded hash belongs to the Qwen3-VL GGUF named in the server command above
 Recalculate and replace it if that model file changes. A run can start without
 `--model_hash`, but its telemetry then records an unverified-model digest and is
 unsuitable for the formal model-comparison results.
+
+### CUDA runtime DLLs
+
+`ggml-cuda.dll` needs `cudart64_12.dll`, `cublas64_12.dll` and `cublasLt64_12.dll`
+beside it in `tools\llama_cpp\`. Without them the DLL fails to load *silently* and
+everything runs on CPU. They ship separately from the llama.cpp binaries, in
+`cudart-llama-bin-win-cuda-12.4-x64.zip` on the matching release. Verify with:
+
+```powershell
+.\tools\llama_cpp\llama-server.exe --version   # must print "found 1 CUDA devices"
+```
 
 ### The interface
 
@@ -488,7 +377,7 @@ file rather than a separate historical script. It remains in git history on the 
 before this change.
 
 On 24 August 2026 the same pass was completed. Eight further scripts were moved to
-`scripts\archive\`, listed under "Earlier stages" above: `only_realsense.py`,
+`scripts\archive\`: `only_realsense.py`,
 `per_frame_facts.py`, `realsense_per_frame_facts.py`, `realsense_bag_player.py`,
 `realsense_depth_test.py`, `rgbd_facts_from_pair.py`, `rgbd_facts_with_mapping.py` and
 `llm_client_example.py`. Nothing imports any of them.
