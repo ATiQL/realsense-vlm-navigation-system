@@ -1052,7 +1052,8 @@ class VisualObservationTests(unittest.TestCase):
     """A visual label is rendered into the release as prose, so it is screened as prose."""
 
     def setUp(self):
-        self.packet, self.prompt = event()
+        # Reassessment is the only profile that allows visual-only observations.
+        self.packet, self.prompt = event(response_mode="REASSESSMENT")
 
     def codes(self, *visuals):
         return gate(caption("The centre is clear for 1.74 metres.",
@@ -1061,6 +1062,19 @@ class VisualObservationTests(unittest.TestCase):
 
     def test_a_plain_label_is_accepted(self):
         self.assertEqual([], self.codes(observation("visual:1", "doorway", "LEFT")))
+
+    def test_more_detail_allows_no_observations(self):
+        """Only the reassessment profile allows visual-only observations, as Chapter 3 specifies.
+        More detail allowed two until 10 December 2026, while its fixed instruction limited it to the
+        permitted facts."""
+        packet, prompt = event(response_mode="MORE_DETAIL")
+        codes, _ = gate(caption("The centre is clear for 1.74 metres.",
+                                [declares("centre", CENTRE)],
+                                [observation("visual:1", "doorway", "LEFT")]),
+                        packet, prompt)
+        self.assertIn("RG_PROFILE_LIMIT_EXCEEDED", codes)
+        self.assertIn("The visual_observations array must be empty.",
+                      composed.build_composed_prompt(prompt, packet, "fixed instruction"))
 
     def test_a_label_naming_an_absent_class_is_recorded(self):
         """Compared by equality, a forbidden class inside a longer label passed unnoticed while the
@@ -1181,7 +1195,9 @@ class ReleaseTests(unittest.TestCase):
     """What an accepted caption becomes, and what it must not disturb."""
 
     def setUp(self):
-        self.packet, self.prompt = event()
+        # Reassessment, because several tests here render visual-only observations and it is the
+        # only profile that allows them.
+        self.packet, self.prompt = event(response_mode="REASSESSMENT")
         self.candidate = caption("The centre is clear for 1.74 metres.",
                                  [declares("centre", CENTRE)])
         self.codes, self.scored = gate(self.candidate, self.packet, self.prompt)

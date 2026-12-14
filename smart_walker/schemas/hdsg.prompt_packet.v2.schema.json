@@ -99,10 +99,10 @@
           "response_constraints": {
             "properties": {
               "visual_only_observations_allowed": {
-                "const": true
+                "const": false
               },
               "max_visual_observations": {
-                "const": 2
+                "const": 0
               }
             }
           }

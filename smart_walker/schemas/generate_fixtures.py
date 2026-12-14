@@ -191,6 +191,11 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
     automatic_visuals["routing"]["request_id"] = "AUTO_GUIDANCE"
     automatic_visuals["routing"]["response_mode"] = "AUTOMATIC"
     automatic_visuals["routing"]["prompt_profile_id"] = "guidance_reason.v1"
+    # Set here rather than inherited. The valid packet is a More detail request, which has allowed
+    # no visual observations since 10 December 2026, so without these two lines the fault is absent
+    # and the fixture is a valid automatic packet.
+    automatic_visuals["response_constraints"]["visual_only_observations_allowed"] = True
+    automatic_visuals["response_constraints"]["max_visual_observations"] = 2
 
     # A released caption cannot be both accepted and carry the reason it was refused for.
     accepted_fallback_code = copy.deepcopy(release)

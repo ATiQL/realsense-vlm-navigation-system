@@ -123,7 +123,9 @@ class AcceptedCaptionContentTests(unittest.TestCase):
             raise unittest.SkipTest(f"jsonschema unavailable: {error}")
         self.validator = jsonschema.Draft7Validator(json.loads(
             (SCHEMAS / "hdsg.release.v2.schema.json").read_text(encoding="utf-8")))
-        self.packet, self.prompt = event(response_mode="MORE_DETAIL")
+        # Reassessment, because it is the only profile that allows visual-only observations, and
+        # two tests here render them. More detail allowed two until 10 December 2026.
+        self.packet, self.prompt = event(response_mode="REASSESSMENT")
 
     def accepted(self, visuals=()):
         candidate = caption("The centre is clear for 1.74 metres.",

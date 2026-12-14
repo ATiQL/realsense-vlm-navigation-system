@@ -86,8 +86,8 @@
     }
   ],
   "response_constraints": {
-    "visual_only_observations_allowed": true,
-    "max_visual_observations": 2,
+    "visual_only_observations_allowed": false,
+    "max_visual_observations": 0,
     "max_text_chars": null
   },
   "generation": {

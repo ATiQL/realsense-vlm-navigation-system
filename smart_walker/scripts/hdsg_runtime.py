@@ -231,9 +231,14 @@ def no_free_space_around_object_text(label: str) -> str:
     """
     return f"The free space around the {label} cannot be measured."
 
+# More detail allows no visual-only observations. Until 10 December 2026 it allowed two, which
+# disagreed with Chapter 3 (Section 3.5.3 and the Reassess subsection), where only the reassessment
+# profile may report something the detector does not recognise. It also contradicted the request's
+# own fixed instruction, which limits More detail to the permitted facts, while the prompt invited
+# the model to add observations that are not among them.
 PROFILE_LIMITS = {
     "AUTOMATIC": (3, 0, False),
-    "MORE_DETAIL": (4, 2, True),
+    "MORE_DETAIL": (4, 0, False),
     "REASSESSMENT": (3, 2, True),
 }
 
