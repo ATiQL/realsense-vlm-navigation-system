@@ -1156,6 +1156,32 @@ def validate_caption_candidate(
     return hdsg._reason_sort(errors), scored
 
 
+def run_release_gate(
+    candidate: Mapping[str, Any],
+    prompt_packet: Mapping[str, Any],
+    fact_packet: Mapping[str, Any],
+    *,
+    detector_classes: Iterable[str],
+) -> tuple[list[str], list[dict]]:
+    """Runs the release gate and reports a failure of the gate itself as RG_INTERNAL_GATE_ERROR.
+
+    The gate was previously called inside the same exception handler as the model request, so an
+    error raised by the gate was recorded as RG_MODEL_UNAVAILABLE. A failure of the gate and an
+    unreachable model server were then indistinguishable in the evaluation. The gate is now called
+    through this function, which catches its errors separately. The candidate is not released in
+    either case, because the code is a failure code and the release falls back to the deterministic
+    templates. No scored assertions are returned, since a gate that failed part-way has not
+    finished scoring.
+    """
+    try:
+        return validate_caption_candidate(
+            candidate, prompt_packet, fact_packet, detector_classes=detector_classes,
+        )
+    except Exception as error:
+        print(f"[hdsg] release gate failed: {type(error).__name__}: {error}")
+        return ["RG_INTERNAL_GATE_ERROR"], []
+
+
 COMPOSED_SYSTEM_PROMPT = (
     "The response is a navigation caption for a person using a walking frame, composed from the "
     "measurements supplied. It must contain only JSON matching hdsg.vlm_caption.v1. It describes "

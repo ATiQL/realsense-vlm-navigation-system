@@ -1191,6 +1191,61 @@ class SchemaShapeTests(unittest.TestCase):
                            self.packet, self.prompt)[0])
 
 
+class GateErrorTests(unittest.TestCase):
+    """A failure of the gate itself is recorded under its own code and releases nothing generated.
+
+    Until 10 December 2026 the gate ran inside the handler for the model request, so its errors were
+    recorded as RG_MODEL_UNAVAILABLE and could not be told apart from an unreachable server.
+    """
+
+    def setUp(self):
+        self.packet, self.prompt = event()
+        self.candidate = caption("The centre is clear for 1.74 metres.",
+                                 [declares("centre", CENTRE)])
+
+    def failing_gate(self):
+        from unittest import mock
+        return mock.patch.object(composed, "validate_caption_candidate",
+                                 side_effect=RuntimeError("simulated gate fault"))
+
+    def test_a_gate_error_is_recorded_as_an_internal_gate_error(self):
+        with self.failing_gate():
+            codes, scored = composed.run_release_gate(
+                self.candidate, self.prompt, self.packet, detector_classes=DETECTOR_CLASSES)
+        self.assertEqual(["RG_INTERNAL_GATE_ERROR"], codes)
+        self.assertEqual([], scored)
+
+    def test_a_working_gate_is_passed_through_unchanged(self):
+        self.assertEqual(
+            gate(self.candidate, self.packet, self.prompt),
+            composed.run_release_gate(self.candidate, self.prompt, self.packet,
+                                      detector_classes=DETECTOR_CLASSES))
+
+    def test_the_release_falls_back_and_validates(self):
+        """The candidate would have passed, so the fallback here is caused by the error alone."""
+        from scripts import hdsg_runtime as hdsg
+        with self.failing_gate():
+            codes, scored = composed.run_release_gate(
+                self.candidate, self.prompt, self.packet, detector_classes=DETECTOR_CLASSES)
+        release = composed.build_composed_release(
+            self.packet, self.prompt, release_id="release_1", candidate=self.candidate,
+            scored_assertions=scored, failure_codes=codes)
+        verification = release["verification"]
+        self.assertEqual("DETERMINISTIC_FALLBACK", verification["release_mode"])
+        self.assertEqual("RG_INTERNAL_GATE_ERROR", verification["primary_reason_code"])
+        self.assertNotIn("The centre is clear for 1.74 metres.", release["content"]["caption_text"])
+        fallback = hdsg.build_release(self.packet, self.prompt, release_id="release_0",
+                                      failure_codes=["RG_INTERNAL_GATE_ERROR"])
+        self.assertEqual(fallback["content"]["caption_text"], release["content"]["caption_text"])
+        try:
+            import jsonschema
+        except ImportError as error:  # pragma: no cover, depends on the environment
+            raise unittest.SkipTest(f"jsonschema unavailable: {error}")
+        jsonschema.Draft7Validator(json.loads(
+            (support.SCHEMAS / "hdsg.release.v2.schema.json").read_text(encoding="utf-8"))
+        ).validate(release)
+
+
 class ReleaseTests(unittest.TestCase):
     """What an accepted caption becomes, and what it must not disturb."""
 

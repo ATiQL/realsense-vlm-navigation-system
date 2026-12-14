@@ -1029,7 +1029,7 @@ def main():
                       f"raise --caption_max_tokens above {args.caption_max_tokens}")
             if candidate is not None:
                 record("vlm_caption", candidate)
-                gate_codes, scored = hdsg_composed.validate_caption_candidate(
+                gate_codes, scored = hdsg_composed.run_release_gate(
                     candidate, prompt_packet, fact_packet,
                     detector_classes=detector_classes,
                 )
