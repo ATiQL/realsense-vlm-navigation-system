@@ -85,10 +85,10 @@ class ObjectThresholdTests(unittest.TestCase):
 class SectorChoiceTests(unittest.TestCase):
     """With the centre blocked and both sides open, which side is chosen and when it asks instead.
 
-    The tolerance is passed explicitly as 0.50 rather than left at its 0.10 default. A difference of
-    exactly 0.10 cannot be constructed from two floats, so at the default the boundary is
-    unreachable and `>` against `>=` is untestable. This is worth knowing separately: at exactly the
-    tolerance the outcome depends on which two clearances produced the difference.
+    The tolerance is passed explicitly as 0.50 rather than left at its 0.10 default. Since 14 December
+    2026 the policy compares clearances in whole millimetres, so a difference of exactly the
+    tolerance is within it at any setting; tests/test_decision_ground_truth.py covers the 0.10
+    default, where the floating-point comparison used before that date chose a side.
     """
 
     def authority(self, left, right, previous=None, tolerance=0.50):

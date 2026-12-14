@@ -1008,8 +1008,15 @@ def determine_authority(
             best = [candidate for candidate in candidates if order[candidate] == best_distance]
             if len(best) == 2:
                 values = {candidate: sectors[candidate.lower()].get("clearance_m") for candidate in best}
-                difference = abs(float(values[best[0]]) - float(values[best[1]]))
-                if difference > sector_choice_tolerance_m:
+                # The clearances are compared in whole millimetres, the precision at which they are
+                # recorded. Table 3-5 selects a side only when the two differ by more than the
+                # tolerance, so two clearances exactly one tolerance apart are within it. Compared as
+                # binary floating-point metres, 2.10 minus 2.00 is slightly more than 0.10, and the
+                # policy chose a side there; the independent check of Section 3.10.4 found this on
+                # 14 December 2026 (tests/test_decision_ground_truth.py).
+                difference_mm = abs(round(float(values[best[0]]) * 1000.0)
+                                    - round(float(values[best[1]]) * 1000.0))
+                if difference_mm > round(sector_choice_tolerance_m * 1000.0):
                     selected = max(best, key=lambda candidate: float(values[candidate]))
                 elif previous_selected_sector in best:
                     selected = str(previous_selected_sector)
