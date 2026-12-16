@@ -309,6 +309,26 @@ The scored output populates Chapter 5's Table 5-9 and Table 5-11. A reply the
 scorer cannot resolve is recorded as **unscoreable** and leaves that measure's
 denominator, rather than counting as a pass or a failure.
 
+### Re-running C2 with a second model
+
+Chapter 3 requires C2 to be run with at least two model configurations on the
+same recorded events. The live run is the first. To run another, start the model
+server with the second model loaded, then:
+
+```powershell
+python scripts\hdsg_c2_replay.py `
+  --telemetry <log.jsonl> `
+  --recording <recording folder> `
+  --out       <results.jsonl> `
+  --model     <second model name>
+```
+
+Only the events for which the live run requested a generated explanation are
+re-run. Each passes through the same prompt, caption grammar, release gate and
+release builder as the live run. The summary gives the parse rate, the
+acceptance rate, the reasons for fallback and how often the action matched the
+live release. Nothing reaches the walker display.
+
 ### Schema conformance
 
 The frozen record contracts are in `schemas/`, recorded in
