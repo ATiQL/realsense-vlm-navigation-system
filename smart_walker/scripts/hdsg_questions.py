@@ -477,10 +477,45 @@ PAST_ACTION_TEXT = {
     "PROCEED": "the walker carried on forward",
 }
 
-NO_RETAINED_EVENT_TEXT = (
-    "I no longer have that moment. I can only account for what happened in the last few seconds. "
-    "Ask about what is around the walker now and I can answer that."
-)
+# How far back a typed question about the past can reach. A moment can only be answered while
+# the picture it was decided from is kept, because the answer is generated from the image as well
+# as the packet. Thirty seconds leaves time to notice what the walker did and type a question about
+# it; the earlier bound of twenty pictures (about 2.5 s at 8 per second) did not. Only typed
+# questions read the kept pictures: the caption, More detail and Reassess use the newest picture,
+# which is always kept.
+QUESTION_MEMORY_S = 30.0
+
+
+def _seconds_phrase(window_s: float) -> str:
+    whole = round(window_s)
+    value = str(whole) if abs(window_s - whole) < 1e-9 else f"{window_s:g}"
+    return f"{value} second" if value == "1" else f"{value} seconds"
+
+
+def no_retained_event_text(window_s: float = QUESTION_MEMORY_S) -> str:
+    """Returns the reply for a question about a moment whose picture is no longer kept.
+
+    The window is stated in the reply, so a run with a different window says its own limit.
+    """
+    return (
+        "I no longer have that moment. I can only account for what happened in the last "
+        f"{_seconds_phrase(window_s)}. Ask about what is around the walker now and I can answer that."
+    )
+
+
+NO_RETAINED_EVENT_TEXT = no_retained_event_text()
+
+
+def expired_observations(captured_at: Mapping[str, float], now: float,
+                         window_s: float) -> list:
+    """Returns the kept observations older than the window, oldest first.
+
+    `captured_at` maps each kept observation to its capture time on the monotonic clock, in the
+    order the observations were captured. The newest observation is never returned, whatever the
+    window, because the caption, More detail and Reassess are built from it.
+    """
+    ids = list(captured_at)
+    return [obs for obs in ids[:-1] if now - captured_at[obs] > window_s]
 
 
 def is_about_the_past(question: str, classifier_subject: Optional[str] = None) -> bool:

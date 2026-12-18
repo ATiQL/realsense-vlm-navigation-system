@@ -615,6 +615,8 @@ def main():
     ap.add_argument("--movement_max_range_m", type=float, default=4.0,
                     help="judge movement only for objects closer than this; 0 removes the limit")
     ap.add_argument("--more_detail_freshness_s", type=float, default=5.0)
+    ap.add_argument("--question_memory_s", type=float, default=30.0,
+                    help="how far back a typed question about the past can reach, in seconds")
     ap.add_argument("--reassessment_cooldown_s", type=float, default=1.5)
     ap.add_argument("--post_reorientation_stable_observations", type=int, default=4)
     ap.add_argument("--post_reorientation_max_variation_m", type=float, default=0.10)
@@ -826,6 +828,7 @@ def main():
         "movement_confirmation_observations": args.movement_confirmation_observations,
         "movement_max_range_m": args.movement_max_range_m,
         "more_detail_freshness_s": args.more_detail_freshness_s,
+        "question_memory_s": args.question_memory_s,
         "reassessment_cooldown_s": args.reassessment_cooldown_s,
         "post_reorientation_stable_observations": args.post_reorientation_stable_observations,
         "post_reorientation_max_variation_m": args.post_reorientation_max_variation_m,
@@ -1295,7 +1298,8 @@ def main():
                 # cannot be answered from, so the walker says it no longer has that moment rather
                 # than answering about a different one. Deliberately not the out-of-scope decline:
                 # a question about the walker own behaviour is in scope.
-                return (questions.NO_RETAINED_EVENT_TEXT, route, resolved_by, False,
+                return (questions.no_retained_event_text(args.question_memory_s), route,
+                        resolved_by, False,
                         "CATALOGUE_REPLY", None)
             key = next(name for name, packet in (request.get("candidates") or {}).items()
                        if packet is subject)
@@ -1502,6 +1506,10 @@ def main():
     latest_depth_valid_fraction: Optional[float] = None
     latest_observation_id: Optional[str] = None
     observation_images: dict[str, np.ndarray] = {}
+    # Capture time of each kept picture on the monotonic clock, in capture order, so pictures older
+    # than --question_memory_s can be dropped. Only typed questions about the past read pictures
+    # other than the newest one.
+    observation_captured_at: dict[str, float] = {}
     # The recent events, oldest first, so a question about something that has already happened can
     # be answered from the packet of that event. Bounded to the same window as the frames above,
     # because an answer is generated from the image as well as the packet: an event whose frame has
@@ -1939,6 +1947,7 @@ def main():
                 latest_observation_id = observation_id
                 latest_observation_captured_monotonic = time.monotonic()
                 observation_images[observation_id] = inference.color.copy()
+                observation_captured_at[observation_id] = latest_observation_captured_monotonic
                 if recorder is not None:
                     # Queued to a writer thread, so the sensing loop never waits on disk. A frame
                     # that could not be queued is counted, and the run reports itself incomplete
@@ -1946,9 +1955,11 @@ def main():
                     recorder.record(
                         observation_id, inference.color.copy(), inference.depth_m, inference.ts_ms
                     )
-                while len(observation_images) > 20:
-                    dropped = next(iter(observation_images))
-                    observation_images.pop(dropped)
+                for dropped in questions.expired_observations(
+                        observation_captured_at, latest_observation_captured_monotonic,
+                        args.question_memory_s):
+                    observation_images.pop(dropped, None)
+                    observation_captured_at.pop(dropped, None)
                     # An event whose frame has gone cannot be answered from, so it leaves the
                     # history with it rather than becoming a packet with no image.
                     recent_events[:] = [

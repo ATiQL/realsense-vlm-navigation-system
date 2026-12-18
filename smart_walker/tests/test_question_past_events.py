@@ -293,6 +293,43 @@ class TheWalkerSaysWhenItNoLongerHasTheMoment(unittest.TestCase):
         person the walker cannot discuss its own behaviour, which is the opposite of the claim."""
         self.assertNotEqual(questions.NO_RETAINED_EVENT_TEXT, questions.OUT_OF_SCOPE_TEXT)
 
+    def test_the_decline_states_the_window_it_keeps(self):
+        self.assertIn("last 30 seconds", questions.NO_RETAINED_EVENT_TEXT)
+        self.assertIn("last 10 seconds", questions.no_retained_event_text(10))
+        self.assertIn("last 1 second.", questions.no_retained_event_text(1))
+
+
+class PicturesAreKeptForTheQuestionWindow(unittest.TestCase):
+    """A typed question about the past can reach back 30 seconds. The newest picture, which the
+    caption, More detail and Reassess are built from, is never dropped whatever the window."""
+
+    def _captured(self, seconds_ago, now=100.0):
+        return {f"obs_{i:06d}": now - age for i, age in enumerate(seconds_ago)}
+
+    def test_the_default_window_is_thirty_seconds(self):
+        self.assertEqual(questions.QUESTION_MEMORY_S, 30.0)
+
+    def test_pictures_within_the_window_are_kept(self):
+        captured = self._captured([29.9, 15.0, 2.0, 0.0])
+        self.assertEqual(questions.expired_observations(captured, 100.0, 30.0), [])
+
+    def test_pictures_older_than_the_window_are_dropped_oldest_first(self):
+        captured = self._captured([45.0, 31.0, 20.0, 0.0])
+        self.assertEqual(questions.expired_observations(captured, 100.0, 30.0),
+                         ["obs_000000", "obs_000001"])
+
+    def test_a_question_typed_a_minute_after_a_stop_finds_nothing_but_one_after_twenty_seconds_does(self):
+        # The TQ_r01 case: the only change was about a minute before the question.
+        self.assertIn("obs_000000", questions.expired_observations(
+            self._captured([65.0, 0.0]), 100.0, 30.0))
+        self.assertNotIn("obs_000000", questions.expired_observations(
+            self._captured([20.0, 0.0]), 100.0, 30.0))
+
+    def test_the_newest_picture_is_never_dropped(self):
+        captured = self._captured([90.0, 60.0])
+        self.assertEqual(questions.expired_observations(captured, 100.0, 0.0), ["obs_000000"])
+        self.assertEqual(questions.expired_observations({"obs_000009": 0.0}, 100.0, 0.0), [])
+
 
 if __name__ == "__main__":
     unittest.main()
