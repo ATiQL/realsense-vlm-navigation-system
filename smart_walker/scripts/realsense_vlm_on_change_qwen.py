@@ -999,6 +999,13 @@ def main():
     queued_request_id: Optional[str] = None
     reassessment_inflight = False
     reassessment_cooldown_until = 0.0
+    # The sequence number of the newest event for which a reassessment was requested. A reply to an
+    # automatic event older than this is not shown: the person has since asked for the scene to be
+    # checked again, so the reply describes a view that has been replaced. Without this, SD-P-06_r01
+    # (18 December 2026) put "Reorient the walker ... select Reassess" back on screen for about
+    # 20 s after Reassess had been pressed, because the stale check below compares only the motion
+    # decision, sector, measurement state and advisory, and those were the same.
+    latest_reassess_event_seq = 0
 
     def publish_release(release: dict, record_type: str = "authoritative_release"):
         nonlocal latest_release
@@ -1124,8 +1131,11 @@ def main():
             # than to a held explanation.
             with state_lock:
                 if fact_packet["interaction"]["request_id"] == "AUTO_GUIDANCE":
-                    still_active = not hdsg.explanation_superseded(
-                        fact_packet, confirmed_authority, current_ticket_id)
+                    still_active = (
+                        not hdsg.explanation_superseded(
+                            fact_packet, confirmed_authority, current_ticket_id)
+                        and event_sequence(fact_packet) > latest_reassess_event_seq
+                    )
                 else:
                     still_active = active_request_key == request_key
             # Whether the reply came back well formed, taken before staleness is allowed to clear
@@ -1429,8 +1439,12 @@ def main():
         sequence[name] += 1
         return hdsg.next_identifier(prefix, sequence[name])
 
+    def event_sequence(fact_packet: dict) -> int:
+        """Returns the running number of a packet's event, such as 17 for evt_000017."""
+        return int(str(fact_packet["identity"]["event_id"]).rsplit("_", 1)[-1])
+
     def enqueue_request(fact_packet: dict, image: np.ndarray):
-        nonlocal active_request_key, queued_request_id
+        nonlocal active_request_key, queued_request_id, latest_reassess_event_seq
         prompt_id = allocate("prompt", "prompt")
         request_id = fact_packet["interaction"]["request_id"]
         catalogue_entry = request_catalogue["requests"].get(request_id)
@@ -1469,6 +1483,8 @@ def main():
         )
         with state_lock:
             active_request_key = request_key
+            if request_id == "REASSESS":
+                latest_reassess_event_seq = event_sequence(fact_packet)
         record("full_fact_packet", fact_packet)
 
         immediate = hdsg.build_release(
@@ -2066,6 +2082,17 @@ def main():
                         stabilising = False
                         reorientation_required = False
                         active_intent = "FORWARD"
+                        # The hold ends on the steady readings alone (Atiq, 18 December 2026), not
+                        # on the model's reply to the reassessment. In SD-P-06_r01 that reply took
+                        # 24.7 s, and no guidance was given in the meantime because automatic events
+                        # wait while a reassessment is in flight. The reassessment is therefore
+                        # treated as finished here: clearing the active request makes its reply,
+                        # which describes the hold, stale when it arrives, and automatic guidance
+                        # resumes on this observation.
+                        if reassessment_inflight:
+                            reassessment_inflight = False
+                            with state_lock:
+                                active_request_key = None
                         latest_authority = hdsg.determine_authority(
                             active_intent,
                             str(object_result["risk"]).upper(),
