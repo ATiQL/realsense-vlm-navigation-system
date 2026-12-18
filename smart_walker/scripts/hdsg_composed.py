@@ -155,12 +155,17 @@ VISUAL_ID_RE = re.compile(r"visual:[1-9][0-9]*")
 
 # Words separated by single spaces, rather than a class containing a space. `[a-z][a-z0-9_ ]{0,47}`
 # stood here until 23 August 2026 and admitted a trailing space and a run of spaces, which the
-# grammar has always refused. The label is rendered as "Possible <label> is visible in the
-# <bearing>", so a trailing space reached the display as a double space. The decoder could not
+# grammar has always refused. The label is rendered as "Possible <label> is visible on the
+# left" (or "ahead", "on the right"), so a trailing space reached the display as a double space. The decoder could not
 # produce one, which is why it was never seen; the check that is supposed to be authoritative was
 # nonetheless looser than the constraint it backs up. The 48 character limit is kept, the grammar
 # imposing no length of its own.
 PROPOSED_LABEL_RE = re.compile(r"(?=.{1,48}$)[a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*")
+
+# Where a visual observation is said to be. Until 19 December 2026 the sentence read "visible in the
+# left", built from the internal sector name, and Chapter 4 quoted it as "in the <sector>". Recordings
+# made before then keep that wording; `hdsg_contribution.VISUAL_CLAUSE_RE` accepts both forms.
+VISUAL_PLACES = {"LEFT": "on the left", "CENTRE": "ahead", "RIGHT": "on the right"}
 
 # Used when the profile states no limit of its own, which at present is always: no profile sets
 # max_text_chars. Read with an explicit test for absence rather than through `or`, so that a profile
@@ -1159,8 +1164,8 @@ def validate_caption_candidate(
         elif (hdsg.NUMBER_RE.search(label) or hdsg.ACTION_RE.search(label)
               or hdsg.COMMENTARY_RE.search(label)
               or hdsg.VISUAL_LABEL_PROHIBITED_RE.search(label)):
-            # The label is rendered into the release as "Possible <label> is visible in the
-            # <bearing>", so it reaches the display as prose and is screened as prose. The
+            # The label is rendered into the release as "Possible <label> is visible on the
+            # left" (or "ahead", "on the right"), so it reaches the display as prose and is screened as prose. The
             # character-class pattern above admits spaces and therefore admits a phrase, which is
             # why an instruction or a distance can appear in a label that is otherwise well formed.
             errors.append("RG_UNAPPROVED_LANGUAGE_DETECTED")
@@ -1631,7 +1636,7 @@ def build_composed_release(
     visuals = [
         f"Possible {item['proposed_label'].replace('_', ' ')} "
         f"{'are' if _label_is_plural(item['proposed_label']) else 'is'} "
-        f"visible in the {item['bearing'].lower()}."
+        f"visible {VISUAL_PLACES[item['bearing']]}."
         for item in candidate.get("visual_observations", [])
     ]
     action_text = base["content"]["action_text"]

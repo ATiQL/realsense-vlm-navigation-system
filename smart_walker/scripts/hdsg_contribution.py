@@ -43,10 +43,14 @@ except ImportError:  # invoked as a plain script rather than as part of the pack
 
 CONDITION_C3 = "C3_DETERMINISTIC_ONLY"
 
-# A visual observation is rendered by build_release as "Possible <label> is visible in the <bearing>."
-# It is the one clause class the deterministic layer cannot produce at all, so it is counted apart
-# from clauses that restate a measured fact in different words.
-VISUAL_CLAUSE_RE = re.compile(r"^Possible .+ (?:is|are) visible in the (?:left|centre|right)\.$")
+# A visual observation is rendered by build_release as "Possible <label> is visible on the left."
+# (or "ahead", "on the right"). It is the one clause class the deterministic layer cannot produce at
+# all, so it is counted apart from clauses that restate a measured fact in different words. The older
+# form "visible in the left / centre / right", used until 19 December 2026, is still accepted so that
+# recordings made before then (CR-M-04_r01, CR-M-07_r01) are counted the same way.
+VISUAL_CLAUSE_RE = re.compile(
+    r"^Possible .+ (?:is|are) visible "
+    r"(?:on the left|ahead|on the right|in the (?:left|centre|right))\.$")
 
 # Sentences end at a full stop followed by a space or the end of the text. Splitting this way rather
 # than on any full stop keeps a decimal measurement such as "2.00 metres" in one piece.

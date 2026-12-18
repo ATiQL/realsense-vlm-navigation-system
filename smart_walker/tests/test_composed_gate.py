@@ -1345,7 +1345,7 @@ class ReleaseTests(unittest.TestCase):
         release = composed.build_composed_release(
             self.packet, self.prompt, release_id="release_4", candidate=record,
             scored_assertions=scored)
-        self.assertEqual(["Possible glass is visible in the left."],
+        self.assertEqual(["Possible glass is visible on the left."],
                          release["content"]["additional_detail_texts"])
 
     def test_a_plural_label_takes_a_plural_verb(self):
@@ -1356,7 +1356,7 @@ class ReleaseTests(unittest.TestCase):
         release = composed.build_composed_release(
             self.packet, self.prompt, release_id="release_5", candidate=record,
             scored_assertions=scored)
-        self.assertEqual(["Possible handrails are visible in the left."],
+        self.assertEqual(["Possible handrails are visible on the left."],
                          release["content"]["additional_detail_texts"])
 
     def test_the_scored_assertions_have_no_default(self):

@@ -149,8 +149,8 @@ class AcceptedCaptionContentTests(unittest.TestCase):
         visuals = [observation("visual:1", "doorway", "LEFT"),
                    observation("visual:2", "wardrobe", "RIGHT")]
         _, release = self.accepted(visuals)
-        self.assertEqual(["Possible doorway is visible in the left.",
-                          "Possible wardrobe is visible in the right."],
+        self.assertEqual(["Possible doorway is visible on the left.",
+                          "Possible wardrobe is visible on the right."],
                          release["content"]["additional_detail_texts"])
         self.assertEqual([], [e.message for e in self.validator.iter_errors(release)])
 
