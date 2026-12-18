@@ -36,15 +36,15 @@ class TheBlockedSectorIsNamedAsASector(unittest.TestCase):
 
     def test_an_object_blocking_the_centre_names_the_object(self):
         """The sector was named in every case until later on 25 August 2026, when the binding
-        coverage check went in. "The centre sector is blocked" leaves a chair 0.40 metres from the
+        coverage check went in. "The path ahead is blocked" leaves a chair 0.40 metres from the
         person unmentioned, and in this scene the centre strip measured 3.00 metres of clear floor.
         It also left this sentence committing the fault the gate had just begun refusing model
         captions for."""
         packet, caption_text = scene(ALL_CLEAR, detected_object(3, "chair", "CENTRE", 0.40))
         self.assertEqual("AWAITING_SECTOR_CHOICE", packet["deterministic"]["interaction_state"])
         self.assertEqual(
-            "Stop. A chair is detected in the centre at 0.40 metres, while the left and right "
-            "sectors are similarly clear. Select left or right.", caption_text)
+            "Stop. A chair is detected in the centre at 0.40 metres, while the left side and the "
+            "right side are similarly clear. Select left or right.", caption_text)
 
     def test_the_detection_number_does_not_reach_the_sentence(self):
         """The number is what leaked. It is asserted directly because a tracker identifier that
@@ -60,7 +60,7 @@ class TheBlockedSectorIsNamedAsASector(unittest.TestCase):
         """The path that always worked, held. The object is what broke it, so a scene without one
         must reach the same sentence."""
         _, caption_text = scene(CENTRE_BLOCKED)
-        self.assertIn("The centre sector is blocked", caption_text)
+        self.assertIn("The path ahead is blocked", caption_text)
 
     def test_the_name_comes_from_the_binding_rather_than_a_default(self):
         """`_blocked_sector_name` fell back to "sector:centre" when its search found nothing, so a
@@ -83,7 +83,8 @@ class TheClearPairComesFromWhatIsOffered(unittest.TestCase):
         packet, caption_text = scene(ALL_CLEAR, detected_object(3, "chair", "CENTRE", 0.40))
         options = [name.lower() for name in packet["deterministic"]["selection_options"]]
         self.assertEqual(["left", "right"], options)
-        self.assertIn(f"while the {' and '.join(options)} sectors are similarly clear",
+        self.assertIn(f"while {' and '.join(hdsg.sector_place(name) for name in options)} are "
+                      "similarly clear",
                       caption_text)
 
     def test_a_different_pair_would_be_named(self):
@@ -92,7 +93,7 @@ class TheClearPairComesFromWhatIsOffered(unittest.TestCase):
         packet, _ = scene(ALL_CLEAR, detected_object(3, "chair", "CENTRE", 0.40))
         packet["deterministic"]["selection_options"] = ["LEFT", "CENTRE"]
         text, _, _, _ = hdsg._fallback_reason(packet)
-        self.assertIn("while the left and centre sectors are similarly clear", text)
+        self.assertIn("while the left side and the path ahead are similarly clear", text)
 
 
 class ASectorAnObjectStandsInIsNotCalledClear(unittest.TestCase):
@@ -103,8 +104,8 @@ class ASectorAnObjectStandsInIsNotCalledClear(unittest.TestCase):
     carries the strip status, which is CLEAR. The detail slot rendered it, and the clause landed
     last, immediately before the instruction:
 
-        A chair is detected in the centre at 0.40 metres. The left sector is clear for 3.00 metres.
-        The right sector is clear for 3.00 metres. The centre sector is clear for 3.00 metres.
+        A chair is detected in the centre at 0.40 metres. The left side is clear for 3.00 metres.
+        The right side is clear for 3.00 metres. The path ahead is clear for 3.00 metres.
         Select left or right.
 
     The clause is dropped rather than reworded. The chair is already named with its own distance in
@@ -133,13 +134,13 @@ class ASectorAnObjectStandsInIsNotCalledClear(unittest.TestCase):
         _, answer = self.answer(ALL_CLEAR, detected_object(3, "chair", "CENTRE", 0.40))
         self.assertEqual(
             "Stop. A chair is detected in the centre at 0.40 metres. "
-            "The left sector is clear for 3.00 metres. "
-            "The right sector is clear for 3.00 metres. Select left or right.", answer)
+            "The left side is clear for 3.00 metres. "
+            "The right side is clear for 3.00 metres. Select left or right.", answer)
 
     def test_a_clear_sector_with_nothing_in_it_still_earns_its_clause(self):
         """The condition is that the decision excluded the sector, not that a strip read CLEAR."""
         _, answer = self.answer(ALL_CLEAR)
-        self.assertIn("The centre sector is clear for 3.00 metres.", answer)
+        self.assertIn("The path ahead is clear for 3.00 metres.", answer)
 
     def test_a_constrained_strip_is_unaffected(self):
         """It is excluded from `clear_sectors` too, and its own status is not CLEAR, so it is
@@ -147,7 +148,7 @@ class ASectorAnObjectStandsInIsNotCalledClear(unittest.TestCase):
         lane = sectors(left=3.0, centre=1.2, right=3.0,
                        statuses=("CLEAR", "CONSTRAINED", "CLEAR"))
         _, answer = self.answer(lane)
-        self.assertIn("The centre sector has limited clearance at 1.20 metres.", answer)
+        self.assertIn("The path ahead is open for only 1.20 metres.", answer)
 
 
 if __name__ == "__main__":

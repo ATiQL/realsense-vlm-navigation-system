@@ -72,7 +72,7 @@ class TheExampleSentencePassesTheGate(unittest.TestCase):
         wording = {str(item["fact_id"]): composed.example_sentence(item, value)
                    for item, value in measured(prompt, packet)}
         self.assertEqual("The left side is clear for 3.13 metres.", wording["sector:left"])
-        self.assertEqual("The path ahead has 1.74 metres of room.", wording["sector:centre"])
+        self.assertEqual("The path ahead is open for only 1.74 metres.", wording["sector:centre"])
 
 
 class TheCounterExampleIsFlagged(unittest.TestCase):

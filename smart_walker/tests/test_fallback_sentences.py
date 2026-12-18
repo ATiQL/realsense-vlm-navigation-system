@@ -40,8 +40,8 @@ class ASectorIsDescribedByItsOwnStatus(unittest.TestCase):
     def test_a_clear_sector_in_the_scene_binding_is_called_clear(self):
         packet, text, _ = spoken(ALL_CLEAR)
         self.assertEqual("CLEAR", packet["sectors"]["right"]["status"])
-        self.assertEqual("The centre sector is clear for 3.10 metres. "
-                         "The right sector is clear for 2.90 metres.", text)
+        self.assertEqual("The path ahead is clear for 3.10 metres. "
+                         "The right side is clear for 2.90 metres.", text)
 
     def test_the_scene_really_is_a_clear_sector_here(self):
         """Without this the test above could pass on a scene that never reached the branch."""
@@ -65,7 +65,7 @@ class ASectorIsDescribedByItsOwnStatus(unittest.TestCase):
 
     def test_a_constrained_sector_keeps_its_wording(self):
         _, text, _ = spoken(MIXED)
-        self.assertIn("The centre sector has limited clearance at 1.74 metres.", text)
+        self.assertIn("The path ahead is open for only 1.74 metres.", text)
 
     def test_a_blocked_sector_keeps_its_wording(self):
         lane = sectors(left=3.13, centre=0.40, right=1.16,
@@ -75,7 +75,7 @@ class ASectorIsDescribedByItsOwnStatus(unittest.TestCase):
 
     def test_an_unmeasured_sector_states_the_absence(self):
         _, text, _ = spoken(WORST_UNMEASURED)
-        self.assertIn("The free space in the right sector cannot be measured.", text)
+        self.assertIn("The free space on the right cannot be measured.", text)
 
     def test_an_unmeasured_sector_declares_no_measurement(self):
         """The sentence states no number, so no measurement is declared for it."""
@@ -113,7 +113,7 @@ class TheSceneFactIsNamedWhateverItIs(unittest.TestCase):
                                  objects=detected_object(3, "chair", "LEFT", 0.50))
         self.assertEqual(["object:3"],
                          packet["deterministic"]["scene_binding"]["accepted_fact_ids"])
-        self.assertEqual("The centre sector is clear for 3.10 metres. "
+        self.assertEqual("The path ahead is clear for 3.10 metres. "
                          "A chair is detected on the left at 0.50 metres.", text)
 
     def test_its_distance_is_declared(self):
@@ -147,17 +147,19 @@ class BothListsUseOneRenderer(unittest.TestCase):
 
     def test_the_same_sector_reads_the_same_from_either_list(self):
         from_action = hdsg._fallback_reason(spoken(MIXED)[0])[0]
-        self.assertIn("The left sector is clear for 3.13 metres.", from_action)
+        self.assertIn("The left side is clear for 3.13 metres.", from_action)
         # The same sector, reached through the scene list instead.
         packet, text, _ = spoken(ALL_CLEAR)
-        self.assertIn("The right sector is clear for 2.90 metres.", text)
+        self.assertIn("The right side is clear for 2.90 metres.", text)
 
     def test_the_renderer_has_one_home(self):
         """Asserted against the source. Two copies of a sentence are what produced both faults, and
         a test that only checks the output would pass again the day someone reintroduces a copy."""
         source = (support.ROOT / "scripts" / "hdsg_runtime.py").read_text(encoding="utf-8")
         body = source.split("def _fallback_reason", 1)[1].split("\ndef ", 1)[0]
-        self.assertEqual(1, body.count('"CONSTRAINED": f"has limited clearance at'))
+        # The predicates are defined once, as SECTOR_STATE_PREDICATES, and the renderer reads them.
+        self.assertEqual(1, source.count('"CONSTRAINED": "is open for only {value}"'))
+        self.assertEqual(1, body.count("SECTOR_STATE_PREDICATES.get("))
         self.assertNotIn('if fact["status"] == "CONSTRAINED" else', body)
 
 
@@ -215,8 +217,8 @@ class WhyNoGeneratedCaptionIsShown(unittest.TestCase):
         """The record changed and the sentence did not."""
         self.assertEqual(
             "Change direction and continue towards the left. "
-            "The centre sector has limited clearance at 1.74 metres. "
-            "The left sector is clear for 3.13 metres.",
+            "The path ahead is open for only 1.74 metres. "
+            "The left side is clear for 3.13 metres.",
             self.released()["content"]["caption_text"])
 
     def test_a_model_that_failed_still_says_so(self):

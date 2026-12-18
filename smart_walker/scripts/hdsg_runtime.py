@@ -209,15 +209,35 @@ def object_sentence(label: str, verb: str, placing: str, distance_text: Optional
     return f"{indefinite_article(label).capitalize()} {label} {verb} {placing}{tail}."
 
 
-def no_free_space_text(sector_name: Optional[str] = None) -> str:
-    """The sentence for free space that could not be measured, for one sector or for the scene.
+# How each sector is named in a sentence the person reads. "Sector" names the internal measured
+# representation (Chapter 3), not a place a person recognises, and was removed from every sentence
+# the person reads on 18 December 2026. Each phrase keeps a word that `hdsg_composed.SECTOR_TERMS`
+# reads as naming that sector.
+SECTOR_PLACES = {"left": "the left side", "centre": "the path ahead", "right": "the right side"}
 
-    One home for both forms. "on the centre" does not read, so the sector is named as a sector, in
-    the same shape as "The centre sector is clear for 1.74 metres" beside it.
-    """
+# What a sector's distance is, by its measured state. The distance is how far ahead that part of the
+# view is open, never its width: on 18 December 2026 a model caption called a 1.47 m clearance "1.47
+# metres wide", and "has limited clearance at" left the same reading open.
+SECTOR_STATE_PREDICATES = {
+    "CLEAR": "is clear for {value}",
+    "CONSTRAINED": "is open for only {value}",
+    "BLOCKED": "is blocked at {value}",
+}
+
+
+def sector_place(sector_name: str) -> str:
+    """The sector named as a place, without a capital letter."""
+    return SECTOR_PLACES.get(str(sector_name).lower(), f"the {str(sector_name).lower()} side")
+
+
+def no_free_space_text(sector_name: Optional[str] = None) -> str:
+    """The sentence for free space that could not be measured, for one sector or for the scene."""
     if not sector_name:
         return NO_FREE_SPACE_MEASUREMENT_TEXT
-    return f"The free space in the {sector_name} sector cannot be measured."
+    name = str(sector_name).lower()
+    if name == "centre":
+        return NO_FREE_SPACE_MEASUREMENT_TEXT
+    return f"The free space on the {name} cannot be measured."
 
 
 def no_free_space_around_object_text(label: str) -> str:
@@ -1844,8 +1864,8 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
         # written out as "left and right" in the same sentence, which is what the policy offers when
         # the intent is forward and is not the only pair it can offer.
         options = [str(name).lower() for name in deterministic.get("selection_options") or []]
-        pair = " and ".join(options) if options else "other"
-        tail = f", while the {pair} sectors are similarly clear."
+        pair = " and ".join(sector_place(name) for name in options) if options else "the other directions"
+        tail = f", while {pair} are similarly clear."
         # Where an object is what blocks the way, the object is named with its own distance rather
         # than only the sector it stands in.
         #
@@ -1871,7 +1891,7 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
             sentence = object_sentence(label, "is detected", bearing_text, formatted)
             return (f"{sentence.rstrip('.')}{tail}", action_ids, scene_ids, substitutions)
         blocked = _blocked_sector_name(fact_packet, action_ids)
-        return (f"The {blocked} sector is blocked{tail}", action_ids, scene_ids, substitutions)
+        return (f"{sector_place(blocked).capitalize()} is blocked{tail}", action_ids, scene_ids, substitutions)
     if decision == "STOP" and "condition:no_clear_sector" in action_ids:
         # The widest sector is named by its own measurement, not by a description of its role.
         #
@@ -1890,7 +1910,8 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
             value = widest[1]
             substitutions.append({"measurement_id": f"m:sector:{widest[0]}:clearance",
                                   "formatted_value": _format_measurement(value)})
-            return f"No forward sector is currently clear. The greatest measured clearance is {_format_measurement(value)}.", action_ids, scene_ids, substitutions
+            return (f"No direction is currently clear. The most open is {sector_place(widest[0])}, "
+                    f"open for only {_format_measurement(value)}."), action_ids, scene_ids, substitutions
         # No strip measured, so there is no clearance to state. Where an object bound the decision it
         # is named first with its own distance, and the absence is then stated against it.
         blocking_id = next((item for item in action_ids if item.startswith("object:")), None)
@@ -1945,11 +1966,8 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
         if value is None:
             return no_free_space_text(name)
         formatted = _format_measurement(value)
-        predicate = {
-            "CLEAR": f"is clear for {formatted}",
-            "CONSTRAINED": f"has limited clearance at {formatted}",
-            "BLOCKED": f"is blocked at {formatted}",
-        }.get(str(fact.get("status")))
+        template = SECTOR_STATE_PREDICATES.get(str(fact.get("status")))
+        predicate = None if template is None else template.format(value=formatted)
         if predicate is None:
             # Unreachable today, and kept as a crash guard rather than as behaviour.
             # `sectors_from_lane_state` forces `clearance_m` to None whenever the status is not one
@@ -1963,7 +1981,7 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
             return no_free_space_text(name)
         substitutions.append({"measurement_id": f"m:sector:{name}:clearance",
                               "formatted_value": formatted})
-        return f"The {name} sector {predicate}."
+        return f"{sector_place(name).capitalize()} {predicate}."
 
     reason_parts = [text for text in (clause(fact_id) for fact_id in action_ids) if text]
     if deterministic.get("scene_fact_required"):

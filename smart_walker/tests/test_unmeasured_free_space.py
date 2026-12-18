@@ -132,9 +132,9 @@ class TheSentenceSaysWhichMeasurementIsMissing(unittest.TestCase):
 
     def test_a_single_failed_strip_is_named_as_a_sector(self):
         """"the free space on the centre" does not read, so the sector is named as a sector, in the
-        same shape as "The centre sector is clear for 1.74 metres" beside it."""
+        same shape as "The path ahead is clear for 1.74 metres" beside it."""
         _, _, _, answer = scene(ONE_STRIP_FAILED, [])
-        self.assertIn("The free space in the centre sector cannot be measured.", answer)
+        self.assertIn("The free space ahead cannot be measured.", answer)
         self.assertNotIn("on the centre", answer)
 
     def test_the_guidance_caption_uses_the_same_words(self):
@@ -189,7 +189,7 @@ class TheSentenceSaysWhichMeasurementIsMissing(unittest.TestCase):
 
     def test_the_sentence_has_one_home(self):
         self.assertEqual("The free space ahead cannot be measured.", hdsg.no_free_space_text())
-        self.assertEqual("The free space in the left sector cannot be measured.",
+        self.assertEqual("The free space on the left cannot be measured.",
                          hdsg.no_free_space_text("left"))
         self.assertEqual("The free space around the chair cannot be measured.",
                          hdsg.no_free_space_around_object_text("chair"))

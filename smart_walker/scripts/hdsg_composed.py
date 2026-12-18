@@ -1276,6 +1276,12 @@ def describe_permitted_facts(prompt_packet: Mapping[str, Any],
                 # Presented through the shared formatter, so what the model is asked to write is
                 # the string the deterministic renderer would have displayed for the same value.
                 parts.append(f"measured {hdsg._format_measurement(value)}")
+                # What the number is. A sector's measurement is how far ahead that part of the view
+                # is open; given no meaning, a model on 18 December 2026 wrote it as a width.
+                if str(item["fact_id"]).startswith("sector:"):
+                    parts.append("meaning how far ahead this side is open, not its width")
+                elif str(item["fact_id"]).startswith("object:"):
+                    parts.append("meaning how far away the object is")
         line = ", ".join(parts)
         if item["fact_id"] == required:
             line += "   <- the reason for the action"
@@ -1353,19 +1359,11 @@ def worked_examples(prompt_packet: Mapping[str, Any], fact_packet: Mapping[str, 
 # it: run SD-P-01 released "The centre sector is 2.17 metres. the right sector is 1.40 metres.",
 # which states a distance without saying what it is a distance of. Each phrase keeps a word that
 # `SECTOR_TERMS` reads as naming that sector, so the attribution check is unchanged.
-_SECTOR_PLACES = {
-    "sector:left": "The left side",
-    "sector:centre": "The path ahead",
-    "sector:right": "The right side",
-}
-
-# What the distance is, by the sector's measured state. Each verb agrees with the state the walker
-# recorded, so the example cannot teach the model to call a constrained or blocked sector clear.
-_SECTOR_STATE_WORDING = {
-    "CLEAR": "is clear for {value}",
-    "CONSTRAINED": "has {value} of room",
-    "BLOCKED": "is blocked at {value}",
-}
+# The phrases and predicates are the deterministic renderer's own, so the example and the fallback
+# read the same. Each verb agrees with the state the walker recorded, so the example cannot teach the
+# model to call a constrained or blocked sector clear.
+_SECTOR_PLACES = {f"sector:{name}": place.capitalize() for name, place in hdsg.SECTOR_PLACES.items()}
+_SECTOR_STATE_WORDING = hdsg.SECTOR_STATE_PREDICATES
 
 
 def _place_phrase(item: Mapping[str, Any]) -> str:

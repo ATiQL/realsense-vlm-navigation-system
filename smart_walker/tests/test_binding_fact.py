@@ -47,7 +47,7 @@ class TheCauseIsNamed(unittest.TestCase):
                                lane=sectors(left=3.13, centre=0.5, right=1.16,
                                             statuses=("CLEAR", "BLOCKED", "CONSTRAINED")))
         self.assertEqual(["sector:centre"], found["scene_binding_fact_ids"])
-        self.assertIn("centre", text)
+        self.assertIn("The path ahead is blocked at 0.50 metres.", text)
 
     def test_the_release_always_carries_both_lists(self):
         """The frozen schema requires them, so a scene that binds nothing carries empty lists rather

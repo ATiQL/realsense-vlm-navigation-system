@@ -382,11 +382,12 @@ def render_fact(fact_packet: Mapping[str, Any], fact_id: str) -> Optional[str]:
         if clearance is None:
             return hdsg.no_free_space_text(name)
         distance = hdsg._format_measurement(clearance)
-        return {
-            "CLEAR": f"The {name} sector is clear for {distance}.",
-            "CONSTRAINED": f"The {name} sector has limited clearance at {distance}.",
-            "BLOCKED": f"The {name} sector is blocked at {distance}.",
-        }.get(str(fact.get("status")), hdsg.no_free_space_text(name))
+        # The guidance caption's own wording, so an answer and a caption describe the same sector in
+        # the same words.
+        template = hdsg.SECTOR_STATE_PREDICATES.get(str(fact.get("status")))
+        if template is None:
+            return hdsg.no_free_space_text(name)
+        return f"{hdsg.sector_place(name).capitalize()} {template.format(value=distance)}."
 
     if fact_id.startswith("object:"):
         fact = next((item for item in fact_packet.get("objects", [])
@@ -416,8 +417,13 @@ def render_fact(fact_packet: Mapping[str, Any], fact_id: str) -> Optional[str]:
             )
             if best is None:
                 return hdsg.NO_FREE_SPACE_MEASUREMENT_TEXT
-            return ("No sector is clear. The greatest measured clearance is "
-                    f"{hdsg._format_measurement(best)}.")
+            widest = max(
+                (item for item in fact_packet.get("sectors", {}).items()
+                 if item[1].get("clearance_m") is not None),
+                key=lambda item: (item[1]["clearance_m"], -hdsg.SECTORS.index(item[0].upper())),
+            )
+            return (f"No direction is currently clear. The most open is "
+                    f"{hdsg.sector_place(widest[0])}, open for only {hdsg._format_measurement(best)}.")
         if name == "rear_unobserved":
             return "The area behind the walker has not been observed."
         return f"The condition {name.replace('_', ' ')} is active."
