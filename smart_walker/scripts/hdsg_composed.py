@@ -1397,6 +1397,11 @@ def example_sentence(item: Mapping[str, Any], value: float) -> str:
     if str(item.get("fact_id")) in _SECTOR_PLACES:
         wording = _SECTOR_STATE_WORDING.get(str(item.get("state") or "").upper(), "is {value}")
         return f"{_place_phrase(item)} {wording.format(value=measured)}."
+    if str(item.get("fact_id")) == hdsg.OPENING_TOO_NARROW:
+        # The opening's measurement is a width, not a distance. Until 19 December 2026 it fell
+        # through to the line below and the example read "The opening too narrow is 0.72 metres
+        # away.", which the model copied word for word in T10-narrow_r02 to r04.
+        return hdsg.OPENING_TOO_NARROW_WIDTH_TEXT.format(value=measured)
     return f"{_place_phrase(item)} is {measured} away."
 
 

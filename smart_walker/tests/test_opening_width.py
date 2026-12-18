@@ -239,6 +239,20 @@ class TheModelMayStateTheWidth(unittest.TestCase):
         self.assertIn("how wide the opening ahead is", line)
         self.assertTrue(line.endswith("<- the reason for the action"), line)
 
+    def test_the_worked_example_states_a_width_not_a_distance(self):
+        """The example once read "The opening too narrow is 0.62 metres away." and was copied."""
+        text = composed.worked_examples(self.prompt, self.packet)
+        self.assertIn("Write: The opening ahead is 0.62 metres wide, too narrow for the walker.", text)
+        self.assertNotIn("away", text)
+
+    def test_the_worked_example_passes_the_gate(self):
+        sentence = composed.example_sentence(
+            next(f for f in self.prompt["permitted_facts"] if f["fact_id"] == hdsg.OPENING_TOO_NARROW),
+            0.62)
+        codes, _ = support.gate(support.caption(sentence, [self.declares_width(0.62)]),
+                                self.packet, self.prompt)
+        self.assertEqual([], codes)
+
     def test_the_grammar_admits_the_width(self):
         grammar = (support.ROOT / "config" / "hdsg.vlm_caption.v1.gbnf").read_text(encoding="utf-8")
         self.assertIn('"m:opening:ahead:width"', grammar)
