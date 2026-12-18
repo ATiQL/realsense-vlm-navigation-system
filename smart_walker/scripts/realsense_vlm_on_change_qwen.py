@@ -1102,15 +1102,16 @@ def main():
                     "summary": hdsg_composed.assertion_summary(scored_assertions),
                 })
 
-            # HDSG_INTENT_TRIGGERED_EXPLANATION_POLICY.md section 7. An AUTO_GUIDANCE candidate
-            # is stale only when the guidance signature confirmed at response time differs from
-            # the one the request was made against, not merely because a newer event has since
-            # been allocated. MORE_DETAIL and REASSESS keep the previous event-identity check,
-            # since a closed request's response is tied to the specific request that produced it
-            # rather than to a held explanation.
+            # An AUTO_GUIDANCE candidate is stale only after a safety-relevant change, as defined
+            # by `hdsg.explanation_superseded`. Until 18 December 2026 any change in the guidance
+            # signature made it stale, including a moving-object label and a change of the fact
+            # the reason names. MORE_DETAIL and REASSESS keep the event-identity check, since a
+            # closed request's response is tied to the specific request that produced it rather
+            # than to a held explanation.
             with state_lock:
                 if fact_packet["interaction"]["request_id"] == "AUTO_GUIDANCE":
-                    still_active = fact_packet["interaction"]["current_guidance_signature"] == confirmed_signature
+                    still_active = not hdsg.explanation_superseded(
+                        fact_packet, confirmed_authority, current_ticket_id)
                 else:
                     still_active = active_request_key == request_key
             # Whether the reply came back well formed, taken before staleness is allowed to clear

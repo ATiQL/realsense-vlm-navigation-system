@@ -1125,6 +1125,50 @@ def object_distance_band(
     return "SAFE"
 
 
+def explanation_superseded(
+    requested_packet: Mapping[str, Any],
+    current_authority: Optional[Mapping[str, Any]],
+    current_ticket_id: Optional[str],
+) -> bool:
+    """Whether a safety-relevant change has made an automatic explanation stale.
+
+    Chapter 3 (Section 3.2) states that a newer safety-relevant event supersedes an older generative
+    request. Until 18 December 2026 the runtime applied a stricter test: any change in the guidance
+    signature, which also carries which objects are moving and which fact the reason names. A
+    distant chair whose movement label flickered, or a reason that came to name the right sector
+    instead of a chair on the left, discarded the pending caption although the guidance was
+    unchanged. With replies taking 10 to 33 s, almost no caption reached the person.
+
+    The explanation is now stale only when one of the following has changed since it was
+    requested:
+
+    - the movement intent, recorded as the ticket, since an explanation answers one intent;
+    - the motion decision;
+    - the selected sector;
+    - the measurement state, where it is no longer VALID;
+    - the scene advisory, where it has become more restrictive.
+
+    A surviving explanation may therefore state distances measured up to the generation time
+    earlier. A change in distance large enough to matter crosses a threshold and changes the motion
+    decision, which discards it.
+    """
+    if current_authority is None:
+        return True
+    if requested_packet.get("identity", {}).get("ticket_id") != current_ticket_id:
+        return True
+    requested = requested_packet.get("deterministic", {})
+    for key in ("motion_decision", "selected_sector"):
+        if requested.get(key) != current_authority.get(key):
+            return True
+    requested_measurement = requested_packet.get("observation", {}).get("measurement_state")
+    current_measurement = current_authority.get("_measurement_state")
+    if current_measurement != "VALID" and current_measurement != requested_measurement:
+        return True
+    requested_advisory = SEVERITY.get(str(requested.get("scene_advisory")), 2)
+    current_advisory = SEVERITY.get(str(current_authority.get("scene_advisory")), 2)
+    return current_advisory > requested_advisory
+
+
 def guidance_signature(
     authority: Mapping[str, Any],
     measurement_state: str,
