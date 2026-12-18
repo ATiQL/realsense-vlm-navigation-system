@@ -1,9 +1,13 @@
 {
-  "schema_version": "hdsg.question_record.v1",
+  "schema_version": "hdsg.question_record.v2",
   "question_text": "what is on my left?",
   "question_text_sha256": "sha256:71c82266bd1c92cb581feb3a142f65cb8df7b723b6bdbd3c2e04030602046472",
   "resolved_by": "ADMISSION_CLASSIFIER",
   "route": "IN_SCOPE",
   "reached_generation": true,
-  "subject_event_id": null
+  "subject_event_id": null,
+  "asked_at_utc": "2026-08-21T00:00:00Z",
+  "answer_text": null,
+  "answer_mode": null,
+  "subject_elapsed_s": null
 }

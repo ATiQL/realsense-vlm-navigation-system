@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hdsg.local/schemas/hdsg.question_record.v2.schema.json",
+  "title": "HDSG Question Record v2",
+  "description": "One telemetry record per typed question, written only during an evaluation run. Separated from hdsg.question_route.v1 on 23 August 2026: that schema describes the classifier's two-field reply and admits nothing else, so this record failed validation against the name it was stamping on itself. Every question a run is asked produces one of these, whatever settled it, so the log accounts for the questions it declined as well as those it answered. Version 2 (18 December 2026) adds the time the question was received, the reply shown in the chat panel word for word, the mode label shown with it, and the elapsed time a past-tense opening was worded from. Version 1 recordings stay valid against hdsg.question_record.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "question_text",
+    "question_text_sha256",
+    "resolved_by",
+    "route",
+    "reached_generation",
+    "subject_event_id",
+    "asked_at_utc",
+    "answer_text",
+    "answer_mode",
+    "subject_elapsed_s"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "hdsg.question_record.v2"
+    },
+    "question_text": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "The question as asked, normalised and truncated. Stored in the clear because whether an admission decision or an answer was correct cannot be judged without reading it. The release record, which is the path that reaches the user, carries only the hash."
+    },
+    "question_text_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resolved_by": {
+      "enum": [
+        "MEASUREMENT_PRECHECK",
+        "KEYWORD_FILTER",
+        "ADMISSION_CLASSIFIER",
+        "CHANNEL_DISABLED",
+        "QUEUE_FULL",
+        "UNCONSTRAINED_DIAGNOSTIC"
+      ],
+      "description": "Which stage settled the outcome, so that the keyword filter's hit rate against the classifier can be read off directly. UNCONSTRAINED_DIAGNOSTIC is the --unconstrained mode, where no stage ran: admission, the permitted-fact packet and the gate are all bypassed and the model answers the raw question. It was written as UNCONSTRAINED and admitted here from 24 August 2026, before which every question asked in that mode produced a record this schema refused, on this field and on route."
+    },
+    "route": {
+      "oneOf": [
+        {
+          "enum": [
+            "IN_SCOPE",
+            "REASSESS",
+            "OUT_OF_SCOPE"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The classifier's outcome, or null where no classification was reached. A null route with resolved_by ADMISSION_CLASSIFIER is a reply that could not be read, and with UNCONSTRAINED_DIAGNOSTIC it is a mode in which the classifier is not run at all."
+    },
+    "reached_generation": {
+      "type": "boolean"
+    },
+    "subject_event_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The event the answer was built from, or null where the question was about the present. Added 3 September 2026 with the past-event question path. A question about something that has already happened is answered from the retained Fact Packet of that event rather than from a packet built at the moment of typing, so a record that does not name the event cannot be checked against the evidence the answer came from."
+    },
+    "asked_at_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When the walker received the question, UTC, ISO 8601."
+    },
+    "answer_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The reply shown in the chat panel, word for word, including a past-tense opening, a catalogue reply or the deterministic answer to a rejected candidate. Null only where no reply was shown."
+    },
+    "answer_mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The mode label shown with the reply: VLM_ACCEPTED, CATALOGUE_REPLY, UNGATED, UNGATED_FAILED, or a fallback mode followed by its primary reason code."
+    },
+    "subject_elapsed_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "For a question about an earlier moment, the seconds between that moment's capture and the time the past-tense opening was worded. Null for a question about the present."
+    }
+  }
+}

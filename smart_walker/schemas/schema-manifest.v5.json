@@ -36,7 +36,8 @@
     "The invalid fixtures are generated from the valid records on 24 August 2026, one named fault each. Written by hand, four of the six were skeletons carrying the fault in one block and an empty object everywhere else, so they were refused for dozens of missing required properties and the named fault was one line in the noise. A schema loosened to admit that fault would have gone on rejecting them. Demonstrated: removing the automatic profile rule from hdsg.prompt_packet.v2 leaves the old assertion passing and fails the new one.",
     "The three profile rules in hdsg.prompt_packet.v2 still fixed max_reason_clauses, which was removed from response_constraints on 23 August 2026. additionalProperties is false there, so the field could not appear and the constraint could never apply. Removed 24 August 2026.",
     "hdsg.baseline_scored_event.v1 added 3 September 2026. It is the record hdsg_replay writes for each offline event under C0 and C1, and the file Chapter 5's Table 5-9 and Table 5-11 are computed from. It had no schema and stamped itself hdsg.baseline_response.v1, which named the model reply it was scoring rather than its own shape, the same fault that separated hdsg.question_record.v1 from hdsg.question_route.v2 on 23 August 2026. Writing the schema also forced the two branches of score_baseline_event to agree: the unscoreable branch had omitted cause_detail, cause_named_fact_id, advisory_text and schema_version, so the records that went unlabelled were exactly the unscoreable ones section 5.6.1 requires to be reported.",
-    "The MORE_DETAIL profile in hdsg.prompt_packet.v2 allows no visual-only observations from 10 December 2026; it allowed two. Chapter 3 gives visual-only observations to the reassessment profile only, and the More detail fixed instruction limits the request to the permitted facts, which the earlier setting contradicted. The archived run of 22 August 2026 holds four MORE_DETAIL prompt packets under the earlier setting; it already fails this schema on the response_constraints fields removed on 23 August 2026."
+    "The MORE_DETAIL profile in hdsg.prompt_packet.v2 allows no visual-only observations from 10 December 2026; it allowed two. Chapter 3 gives visual-only observations to the reassessment profile only, and the More detail fixed instruction limits the request to the permitted facts, which the earlier setting contradicted. The archived run of 22 August 2026 holds four MORE_DETAIL prompt packets under the earlier setting; it already fails this schema on the response_constraints fields removed on 23 August 2026.",
+    "hdsg.question_record.v2 added 18 December 2026. It adds asked_at_utc, answer_text, answer_mode and subject_elapsed_s, so the reply shown in the chat panel is recorded word for word, including the past-tense opening and the catalogue replies, which were assembled after the release was recorded and appeared nowhere in the log. hdsg.question_record.v1 stays in the set because recordings made before that date carry it. Only the typed-question path writes this record."
   ],
   "files": [
     {
@@ -63,6 +64,11 @@
       "record_schema": "hdsg.question_record.v1",
       "path": "hdsg.question_record.v1.schema.json",
       "sha256": "a962134b330897dff2cf9cf1b49e4a326836992a9a176efcd9be97e3780a37c1"
+    },
+    {
+      "record_schema": "hdsg.question_record.v2",
+      "path": "hdsg.question_record.v2.schema.json",
+      "sha256": "ac967e2a274d9782bff35426d8349cf226d7576c1755ff763e6d73786d2d1334"
     },
     {
       "record_schema": "hdsg.release.v2",

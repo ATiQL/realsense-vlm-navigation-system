@@ -174,7 +174,7 @@ class TelemetryRecord(unittest.TestCase):
         `--unconstrained` produced a record the schema refused, on this field and on `route`.
         """
         schema = json.loads(
-            (SCHEMAS / "hdsg.question_record.v1.schema.json").read_text(encoding="utf-8")
+            (SCHEMAS / "hdsg.question_record.v2.schema.json").read_text(encoding="utf-8")
         )
         stages = set(schema["properties"]["resolved_by"]["enum"])
         source = (SCHEMAS.parent / "scripts" / "realsense_vlm_on_change_qwen.py").read_text(

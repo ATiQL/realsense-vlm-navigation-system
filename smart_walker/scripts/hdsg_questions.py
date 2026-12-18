@@ -66,7 +66,7 @@ ROUTE_SCHEMA = "hdsg.question_route.v2"
 # reached, none of which the reply schema admits. Both once shared ROUTE_SCHEMA, so the record
 # failed validation against the schema whose name it stamped on itself, and any conformance test
 # checking records by their declared schema would have found it.
-QUESTION_RECORD_SCHEMA = "hdsg.question_record.v1"
+QUESTION_RECORD_SCHEMA = "hdsg.question_record.v2"
 
 # Three outcomes, and only one of them answers from measurement. REASSESS and OUT_OF_SCOPE are not
 # answers at all: the first hands the message to the reassessment control, and the second declines.
@@ -653,6 +653,11 @@ def build_route_record(
     resolved_by: str,
     reached_generation: bool,
     subject_event_id: Optional[str] = None,
+    *,
+    asked_at_utc: Optional[str] = None,
+    answer_text: Optional[str] = None,
+    answer_mode: Optional[str] = None,
+    subject_elapsed_s: Optional[float] = None,
 ) -> dict:
     """Builds the question telemetry record.
 
@@ -675,6 +680,15 @@ def build_route_record(
     `route` carries the classifier's outcome when one was reached and None otherwise, so a record
     with a route of None and a resolved_by of ADMISSION_CLASSIFIER is a reply that could not be read.
 
+    `asked_at_utc`, `answer_text`, `answer_mode` and `subject_elapsed_s` were added on
+    18 December 2026 with hdsg.question_record.v2. Before then the record named the route and the
+    subject event but not the reply, and the reply shown in the chat panel is assembled after the
+    release is recorded: the past-tense opening, the catalogue replies and the deterministic answer
+    to a rejected candidate appeared nowhere in the log. `answer_text` is the text the chat panel
+    showed, word for word, and `answer_mode` the mode label shown beside it. `subject_elapsed_s` is
+    the elapsed time the past-tense opening was worded from, which cannot be recovered from the
+    other timestamps because it is taken between admission and generation.
+
     This record is not covered by hdsg.schemas.v2. Its schema and fixtures belong to the next
     schema set.
     """
@@ -690,4 +704,9 @@ def build_route_record(
         # Recorded for the reason the Fact Packet records the sector already selected: an answer
         # that cannot be traced to the evidence it came from cannot be checked afterwards.
         "subject_event_id": None if subject_event_id is None else str(subject_event_id),
+        "asked_at_utc": asked_at_utc,
+        "answer_text": answer_text,
+        "answer_mode": answer_mode,
+        "subject_elapsed_s": (None if subject_elapsed_s is None
+                              else round(float(subject_elapsed_s), 3)),
     }

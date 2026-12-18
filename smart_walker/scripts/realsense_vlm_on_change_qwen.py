@@ -1174,7 +1174,8 @@ def main():
         """Admits one question and produces its answer.
 
         Returns the answer text, the admission outcome, the stage that settled it, whether the
-        answer reached generation, and the release mode behind it.
+        answer reached generation, the release mode behind it, the subject event of a question
+        about the past, and the elapsed seconds its past-tense opening was worded from.
 
         The release mode is reported because the approved templates and the deterministic fallback
         are word for word identical for several sector states, so the answer alone does not reveal
@@ -1209,7 +1210,7 @@ def main():
             except Exception as error:
                 print(f"[hdsg] unconstrained answer failed: {error}")
                 return (f"The model did not answer: {error}", None, "UNCONSTRAINED_DIAGNOSTIC",
-                        False, "UNGATED_FAILED")
+                        False, "UNGATED_FAILED", None, None)
             finally:
                 if hasattr(args, "_user_txt_for_payload"):
                     delattr(args, "_user_txt_for_payload")
@@ -1226,7 +1227,7 @@ def main():
             # hdsg.question_record.v1 admits in neither, so every question asked in this mode wrote
             # a record the frozen schema refused. The mode exists for the evaluation comparison, so
             # those are exactly the records a claim would rest on.
-            return str(raw).strip(), None, "UNCONSTRAINED_DIAGNOSTIC", True, "UNGATED", None
+            return str(raw).strip(), None, "UNCONSTRAINED_DIAGNOSTIC", True, "UNGATED", None, None
 
         # None unless the classifier runs and reports one. A request for a fresh look settled by
         # the keyword filter never reaches the classifier, so no subject is reported for it, and
@@ -1261,26 +1262,27 @@ def main():
                                      timeout=float(getattr(args, "vlm_timeout_s", 20.0)))
             except Exception as error:
                 print(f"[hdsg] question classification failed: {error}")
-                return questions.OUT_OF_SCOPE_TEXT, None, "ADMISSION_CLASSIFIER", False, "CATALOGUE_REPLY", None
+                return questions.OUT_OF_SCOPE_TEXT, None, "ADMISSION_CLASSIFIER", False, "CATALOGUE_REPLY", None, None
             route, classifier_subject, parse_error = questions.parse_route(raw_route)
             resolved_by = "ADMISSION_CLASSIFIER"
             if route is None:
                 # A reply the grammar should have made impossible. Declining is the conservative
                 # outcome, since an unreadable admission decision is no decision at all.
                 print(f"[hdsg] admission reply unreadable: {parse_error}")
-                return questions.OUT_OF_SCOPE_TEXT, None, resolved_by, False, "CATALOGUE_REPLY", None
+                return questions.OUT_OF_SCOPE_TEXT, None, resolved_by, False, "CATALOGUE_REPLY", None, None
 
         if route == "OUT_OF_SCOPE":
-            return questions.OUT_OF_SCOPE_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None
+            return questions.OUT_OF_SCOPE_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None, None
         if route == "REASSESS":
             # Handed to the existing control rather than answered. The main loop owns the
             # reassessment state machine, so the worker only reports the redirection.
-            return questions.REASSESS_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None
+            return questions.REASSESS_TEXT, route, resolved_by, False, "CATALOGUE_REPLY", None, None
 
         fact_packet = request["fact_packet"]
         image = request["image"]
         past_prefix = None
         subject_event_id = None
+        subject_elapsed_s = None
 
         # A question about something that has already happened is answered from the retained event
         # rather than from the frame in front of the camera. The walker stops, the person looks
@@ -1300,13 +1302,13 @@ def main():
                 # a question about the walker own behaviour is in scope.
                 return (questions.no_retained_event_text(args.question_memory_s), route,
                         resolved_by, False,
-                        "CATALOGUE_REPLY", None)
+                        "CATALOGUE_REPLY", None, None)
             key = next(name for name, packet in (request.get("candidates") or {}).items()
                        if packet is subject)
             fact_packet = subject
             image = request["candidate_images"][key]
-            past_prefix = questions.past_answer_prefix(
-                subject, questions.seconds_since(subject, datetime.now(timezone.utc)))
+            subject_elapsed_s = questions.seconds_since(subject, datetime.now(timezone.utc))
+            past_prefix = questions.past_answer_prefix(subject, subject_elapsed_s)
             subject_event_id = subject["identity"]["event_id"]
 
         answer_entry = request_catalogue["question_answer"]
@@ -1378,7 +1380,7 @@ def main():
         mode = verification["release_mode"]
         if mode != "VLM_ACCEPTED":
             mode = f"{mode} · {verification['primary_reason_code']}"
-        return answer, route, resolved_by, True, mode, subject_event_id
+        return answer, route, resolved_by, True, mode, subject_event_id, subject_elapsed_s
 
     def question_worker():
         """Answers typed questions on their own thread.
@@ -1395,12 +1397,13 @@ def main():
                 continue
             try:
                 (answer, route, resolved_by, reached, mode,
-                 subject_event_id) = answer_question(request)
+                 subject_event_id, subject_elapsed_s) = answer_question(request)
             except Exception as error:
                 print(f"[hdsg] question handling failed: {error}")
-                answer, route, resolved_by, reached, mode, subject_event_id = (
+                (answer, route, resolved_by, reached, mode, subject_event_id,
+                 subject_elapsed_s) = (
                     questions.OUT_OF_SCOPE_TEXT, request["route"], request["resolved_by"],
-                    False, "DETERMINISTIC_FALLBACK", None,
+                    False, "DETERMINISTIC_FALLBACK", None, None,
                 )
             record("question_record", questions.build_route_record(
                 request["question"], route, resolved_by, reached,
@@ -1408,6 +1411,12 @@ def main():
                 # case it names the event the answer was built from. An answer that cannot be
                 # traced to the evidence behind it cannot be checked afterwards.
                 subject_event_id=subject_event_id,
+                # The reply exactly as the chat panel shows it, so the answer a person read can be
+                # quoted from the log rather than rebuilt from the release and the clock.
+                asked_at_utc=request.get("asked_at_utc"),
+                answer_text=answer,
+                answer_mode=mode,
+                subject_elapsed_s=subject_elapsed_s,
             ))
             if web_ui is not None:
                 web_ui.publish_chat_turn(request["question"], answer, route=route, mode=mode)
@@ -1846,13 +1855,16 @@ def main():
                 question = questions.normalise_question(question)
                 if not question:
                     continue
+                asked_at_utc = hdsg.utc_now()
                 if not args.answer_questions:
                     web_ui.publish_chat_turn(question, questions.OUT_OF_SCOPE_TEXT, route=None)
                     # Recorded like any other outcome. A question the channel declined without a
                     # model call is a result, and a log that omits it does not account for every
                     # question the run was asked.
                     record("question_record", questions.build_route_record(
-                        question, None, "CHANNEL_DISABLED", False
+                        question, None, "CHANNEL_DISABLED", False,
+                        asked_at_utc=asked_at_utc, answer_text=questions.OUT_OF_SCOPE_TEXT,
+                        answer_mode="CATALOGUE_REPLY",
                     ))
                     continue
 
@@ -1879,7 +1891,9 @@ def main():
                 if not answerable:
                     web_ui.publish_chat_turn(question, questions.NO_MEASUREMENT_TEXT, route=None)
                     record("question_record", questions.build_route_record(
-                        question, None, "MEASUREMENT_PRECHECK", False
+                        question, None, "MEASUREMENT_PRECHECK", False,
+                        asked_at_utc=asked_at_utc, answer_text=questions.NO_MEASUREMENT_TEXT,
+                        answer_mode="CATALOGUE_REPLY",
                     ))
                     continue
 
@@ -1919,6 +1933,7 @@ def main():
                 try:
                     question_q.put_nowait({
                         "question": question,
+                        "asked_at_utc": asked_at_utc,
                         "route": keyword_route,
                         "resolved_by": resolved_by,
                         "fact_packet": packet,
@@ -1927,13 +1942,14 @@ def main():
                         "candidate_images": candidate_images,
                     })
                 except Full:
-                    web_ui.publish_chat_turn(
-                        question,
-                        "I am still working through the previous questions. Ask again in a moment.",
-                        route=None,
+                    queue_full_text = (
+                        "I am still working through the previous questions. Ask again in a moment."
                     )
+                    web_ui.publish_chat_turn(question, queue_full_text, route=None)
                     record("question_record", questions.build_route_record(
-                        question, None, "QUEUE_FULL", False
+                        question, None, "QUEUE_FULL", False,
+                        asked_at_utc=asked_at_utc, answer_text=queue_full_text,
+                        answer_mode="CATALOGUE_REPLY",
                     ))
 
             try:

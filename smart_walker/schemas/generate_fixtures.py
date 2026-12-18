@@ -226,7 +226,7 @@ def build_faults(fact_packet, prompt_packet, candidate, release):
     return (
         ("hdsg.fact_packet.v2.stationary_box.json", stationary),
         ("hdsg.prompt_packet.v2.automatic_visuals.json", automatic_visuals),
-        ("hdsg.question_record.v1.unknown_stage.json", unknown_stage),
+        ("hdsg.question_record.v2.unknown_stage.json", unknown_stage),
         ("hdsg.question_route.v2.unknown_route.json", unknown_route),
         ("hdsg.release.v2.accepted_fallback_code.json", accepted_fallback_code),
         ("hdsg.vlm_caption.v1.extra_action.json", extra_action),
@@ -253,7 +253,7 @@ def rendered_fixtures():
         ("hdsg.release.v2.json", release),
         # Generated for the same reason as the rest. It was hand-written, and so still carried
         # question_chars for a moment after the runtime stopped writing it on 24 August 2026.
-        ("hdsg.question_record.v1.json",
+        ("hdsg.question_record.v2.json",
          questions.build_route_record("what is on my left?", "IN_SCOPE",
                                       "ADMISSION_CLASSIFIER", True)),
         # The evidence record Chapter 5's tables are computed from. Scored under C1, the condition
