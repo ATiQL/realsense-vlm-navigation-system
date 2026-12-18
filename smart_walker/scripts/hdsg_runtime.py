@@ -528,6 +528,12 @@ class MotionTracker:
     motion_scores: dict[Any, Deque[float]] = field(
         default_factory=lambda: defaultdict(lambda: deque(maxlen=12))
     )
+    # The signed displacement of each step in metres: horizontal and vertical across the image,
+    # after camera compensation, and the change in depth. Kept beside `motion_scores`, which holds
+    # only each step's length, because movement is judged on the sum of these vectors.
+    motion_steps: dict[Any, Deque[tuple[float, float, float]]] = field(
+        default_factory=lambda: defaultdict(lambda: deque(maxlen=12))
+    )
     moving_hits: dict[Any, int] = field(default_factory=dict)
     stationary_hits: dict[Any, int] = field(default_factory=dict)
     confirmed_states: dict[Any, str] = field(default_factory=dict)
@@ -596,6 +602,7 @@ class MotionTracker:
             )
             history = self.histories[track_id]
             score_m = 0.0
+            step_m = (0.0, 0.0, 0.0)
             state = "UNCONFIRMED"
             confidence: Optional[float] = None
             reasons: list[str] = []
@@ -605,17 +612,19 @@ class MotionTracker:
                 dx_px = current.centre_x - previous.centre_x - global_dx
                 dy_px = current.centre_y - previous.centre_y - global_dy
                 reference_depth = current.depth_m or previous.depth_m
-                lateral_m = 0.0 if reference_depth is None else math.hypot(dx_px, dy_px) * reference_depth / focal_px
-                radial_m = 0.0
+                scale = 0.0 if reference_depth is None else reference_depth / focal_px
+                radial_signed_m = 0.0
                 if current.depth_m is not None and previous.depth_m is not None:
-                    radial_m = abs(current.depth_m - previous.depth_m)
-                score_m = math.hypot(lateral_m, radial_m)
+                    radial_signed_m = current.depth_m - previous.depth_m
+                step_m = (dx_px * scale, dy_px * scale, radial_signed_m)
+                score_m = math.sqrt(sum(component * component for component in step_m))
                 reasons.append("MOTION_CAMERA_COMPENSATED")
             elif not compensated:
                 reasons.append("MOTION_COMPENSATION_UNAVAILABLE")
 
             history.append(current)
             self.motion_scores[track_id].append(score_m)
+            self.motion_steps[track_id].append(step_m)
             self.missed[track_id] = 0
             previous_state = self.confirmed_states.get(track_id, "UNCONFIRMED")
             # Every tracked object is judged on the evidence, whatever class it belongs to.
@@ -644,11 +653,20 @@ class MotionTracker:
                 self.stationary_hits[track_id] = 0
                 reasons.append("MOTION_TRACK_IDENTITY_UNAVAILABLE")
             elif compensated and len(history) >= self.confirmation_observations:
-                recent = list(history)[-self.confirmation_observations:]
-                recent_scores = list(self.motion_scores[track_id])[-(self.confirmation_observations - 1):]
-                accumulated_motion = sum(recent_scores)
-                depth_values = [entry.depth_m for entry in recent if entry.depth_m is not None]
-                depth_span = max(depth_values) - min(depth_values) if len(depth_values) >= 2 else 0.0
+                # Movement is the net displacement across the window: the length of the sum of the
+                # signed steps. Until 18 December 2026 it was the sum of the step lengths, together
+                # with the spread of the depth readings, and both grow with measurement noise as
+                # well as with movement. A still chair 4 to 6 m away shifts a few centimetres in
+                # each frame in a random direction, and three such shifts summed past 0.12 m. In run
+                # SD-P-01_r02 nothing moved and 557 of 1114 object observations were labelled
+                # MOVING; each label change raised a new guidance event, which made every pending
+                # model caption stale. Steps in a random direction largely cancel in the vector sum
+                # while a real movement accumulates, so the same replay gives 40, 39 of them one
+                # chair at 6 m. `depth_span` now holds the net change in depth over the window.
+                recent_steps = list(self.motion_steps[track_id])[-(self.confirmation_observations - 1):]
+                net = [sum(step[axis] for step in recent_steps) for axis in range(3)]
+                accumulated_motion = math.sqrt(sum(component * component for component in net))
+                depth_span = abs(net[2])
                 if accumulated_motion >= self.movement_threshold_m or depth_span >= self.movement_threshold_m:
                     self.moving_hits[track_id] = self.moving_hits.get(track_id, 0) + 1
                     self.stationary_hits[track_id] = 0
@@ -698,6 +716,7 @@ class MotionTracker:
             if self.missed[track_id] >= self.lost_after_observations:
                 self.histories.pop(track_id, None)
                 self.motion_scores.pop(track_id, None)
+                self.motion_steps.pop(track_id, None)
                 self.moving_hits.pop(track_id, None)
                 self.stationary_hits.pop(track_id, None)
                 self.confirmed_states.pop(track_id, None)

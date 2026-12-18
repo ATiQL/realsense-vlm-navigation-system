@@ -178,3 +178,37 @@ class NormalisingSurvivesAnAbsentIdentifier(unittest.TestCase):
             {"raw_label": "chair", "canonical_class": "chair", "bbox_xyxy": [0, 0, 10, 10],
              "distance_m": 1.2, "conf": 0.9, "bearing": "LEFT"}])
         self.assertEqual(0, normalised[0]["detection_id"])
+
+
+class MovementIsTheNetDisplacement(unittest.TestCase):
+    """Movement is judged on the net displacement across the window, not the sum of step lengths.
+
+    Until 18 December 2026 a still chair at 4 to 6 m was labelled MOVING in about half of its
+    observations, because frame-to-frame measurement noise was summed as if it were travel.
+    """
+
+    def run_track(self, centres, distances):
+        tracker = hdsg.MotionTracker(focal_px=385.0)
+        states = []
+        for index, (centre, distance) in enumerate(zip(centres, distances)):
+            enriched = tracker.update(textured_frame(), [detection(1, centre, distance)],
+                                      index * 300.0)
+            states.append(enriched[0]["motion_state"])
+        return states
+
+    def test_a_still_object_with_noise_is_not_moving(self):
+        """A chair at 5 m whose box wobbles by 2 px and whose depth wobbles by 0.02 m.
+
+        Each step is then about 0.066 m. Three steps summed exceed the 0.12 m threshold, which is
+        what the previous rule tested, while their vector sum is a single step.
+        """
+        centres = [300.0 + (2.0 if index % 2 else -2.0) for index in range(16)]
+        distances = [5.0 + (0.02 if index % 2 else -0.02) for index in range(16)]
+        step_m = math.hypot(4.0 * 5.0 / 385.0, 0.04)
+        self.assertGreater(3 * step_m, 0.12)
+        self.assertNotIn("MOVING", self.run_track(centres, distances))
+
+    def test_an_object_moving_steadily_is_moving(self):
+        """A chair at 2 m closing by 0.10 m per observation."""
+        distances = [3.0 - 0.10 * index for index in range(16)]
+        self.assertEqual("MOVING", self.run_track([300.0] * 16, distances)[-1])
