@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true",
                         help="exit non-zero if the file on disk differs from what would be written")
     parser.add_argument("--hazard-stop-m", default="2.00")
-    parser.add_argument("--object-stop-m", default="0.70")
+    parser.add_argument("--object-stop-m", default="1.00")
     args = parser.parse_args(argv)
 
     names = class_names(args.model)

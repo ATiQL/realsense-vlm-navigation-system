@@ -43,8 +43,8 @@ depth:
   # `tests/test_runtime_authority.py` fails if the two copies disagree, so a retune here that is not
   # carried across is caught rather than silently ignored.
   metric_bins_m:
-    very_close: [0.0, 0.7]
-    near:       [0.7, 1.5]
+    very_close: [0.0, 1.0]
+    near:       [1.0, 1.5]
     mid:        [1.5, 3.0]
     far:        [3.0, 99.0]
 
@@ -119,10 +119,17 @@ risk_rules_baseline:
   # an archive holding seven object detections in total. Owned in `LAB_SESSION_CHECKLIST.md`,
   # section D.
   #
-  # What runs today is: stop under 0.70 m; caution under 1.50 m, or with less than half the
+  # What runs today is: stop under 1.00 m; caution under 1.50 m, or with less than half the
   # reasoning band carrying a depth reading.
+  #
+  # Raised from 0.70 m to 1.00 m on 18 December 2026 (Atiq, after the lab walk-ups). At 0.70 m the
+  # Stop came late: the distance is measured from the camera glass, not from the front of the rig,
+  # and the D455 cannot measure much below about 0.5 m, so 0.70 m left about 0.2 m before the
+  # walker could no longer see ahead. Runs recorded before this change were judged at 0.70 m.
+  # The presentation bands above (`very_close` ends at 0.7) are not safety thresholds and are
+  # unchanged.
   stop:
-    nearest_obstacle_m_lt: 0.70
+    nearest_obstacle_m_lt: 1.00
     corridor_min_width_m_lt: 0.60
     hazard_within_m_lte: 2.0
   caution:

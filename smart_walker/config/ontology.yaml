@@ -15,7 +15,7 @@
 # WHAT THE GROUP CHANGES
 #
 # Only `hazard` changes what the walker does: anything in it makes the walker stop 2.00 m away
-# rather than 0.70 m. Every class below is in a group named after itself, so `ontology_class`
+# rather than 1.00 m. Every class below is in a group named after itself, so `ontology_class`
 # equals `canonical_class` throughout and no grouping decision is being smuggled in. The names
 # `hazard` and `unknown_obstacle` are read by the code and must not be renamed. `unknown_obstacle`
 # has no bucket because it is the mapper's fallback for a word it does not recognise.

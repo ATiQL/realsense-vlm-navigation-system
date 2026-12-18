@@ -100,15 +100,15 @@
       "branch": "fixture",
       "dirty": false
     },
-    "configuration_hash": "sha256:22c6841ce3b34ab49b818766cdf2ff5bda880d02774f2fe4f0d94be33b29a8d5",
-    "ontology_hash": "sha256:c2a38779e60039681c60cf0a211232f9684b27ae1fcea718059b7ec710e5eddb",
+    "configuration_hash": "sha256:08c06e9163946e253265d3ef96ed3226e5621bc9b2bade15cfcccca2bf55ece6",
+    "ontology_hash": "sha256:8c587addcdb840a02d74e222a2d1489f00d7c0ca542b47445037b9c8b7083aca",
     "detector_model": "yolov8n.pt",
     "detector_confidence_threshold": 0.35,
     "thresholds_m": {
-      "object_stop_below": 0.7,
+      "object_stop_below": 1.0,
       "object_caution_below": 1.5,
       "hazard_stop_at_or_below": 2.0,
-      "sector_blocked_below": 0.7,
+      "sector_blocked_below": 1.0,
       "sector_clear_at_or_above": 1.8,
       "sector_choice_tolerance": 0.1
     },

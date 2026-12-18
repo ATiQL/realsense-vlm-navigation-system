@@ -36,12 +36,12 @@ class ObjectThresholdTests(unittest.TestCase):
         return authority["motion_decision"]
 
     def test_an_object_below_the_stop_distance_stops_the_walker(self):
-        self.assertEqual(self.decision(0.69), "STOP")
+        self.assertEqual(self.decision(0.99), "STOP")
 
     def test_an_object_exactly_at_the_stop_distance_does_not_stop_it(self):
-        """0.70 is the boundary and the comparison is strict. Loosening it to `<=` moves the stop
+        """1.00 is the boundary (0.70 until 18 December 2026) and the comparison is strict. Loosening it to `<=` moves the stop
         distance for every run, and nothing in the previous suite would have noticed."""
-        self.assertEqual(self.decision(0.70), "SLOW")
+        self.assertEqual(self.decision(1.00), "SLOW")
 
     def test_an_object_below_the_caution_distance_slows_the_walker(self):
         self.assertEqual(self.decision(1.49), "SLOW")
@@ -491,7 +491,7 @@ class DistanceBandTests(unittest.TestCase):
         )
 
     def test_a_distance_receives_the_band_that_contains_it(self):
-        for distance, expected in ((0.0, "VERY_CLOSE"), (0.69, "VERY_CLOSE"), (0.7, "NEAR"),
+        for distance, expected in ((0.0, "VERY_CLOSE"), (0.99, "VERY_CLOSE"), (1.0, "NEAR"),
                                    (1.49, "NEAR"), (1.5, "MID"), (2.99, "MID"), (3.0, "FAR"),
                                    (98.9, "FAR")):
             with self.subTest(distance):

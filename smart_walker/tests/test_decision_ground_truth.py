@@ -116,7 +116,7 @@ class CombinationTests(unittest.TestCase):
 class AdvisoryTests(unittest.TestCase):
     """Section 3.4.8: the scene advisory is the more severe of the object and sector assessments."""
 
-    THRESHOLDS = {"object_stop_below": 0.70, "object_caution_below": 1.50}
+    THRESHOLDS = {"object_stop_below": hdsg.OBJECT_STOP_BELOW_M, "object_caution_below": 1.50}
 
     def test_every_sector_combination_gives_the_scene_advisory_section_3_4_8_requires(self):
         disagreements = []
@@ -135,7 +135,7 @@ class AdvisoryTests(unittest.TestCase):
         config = sw.load_yaml(support.CONFIG / "pipeline.yaml")
         minimum = config["risk_rules_baseline"]["caution"]["min_valid_depth_fraction"]
         disagreements = []
-        for distance in (None, 0.69, 0.70, 1.49, 1.50, 3.00):
+        for distance in (None, 0.99, 1.00, 1.49, 1.50, 3.00):
             for fraction in (None, 0.49, 0.50, 0.90):
                 objects = [] if distance is None else [{"distance_m": distance}]
                 facts = {"objects": objects, "hazards": [], "uncertainty": {"valid_depth_fraction": fraction}}

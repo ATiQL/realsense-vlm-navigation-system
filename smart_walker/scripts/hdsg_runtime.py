@@ -128,7 +128,8 @@ RELEASE_SCHEMA = "hdsg.release.v2"
 # thresholds record a run is audited by, and the sector clear distance was 1.8 on the command line
 # while every test packet recorded 2.0. A record claiming to state how a run was configured must
 # not carry a number the run did not use.
-OBJECT_STOP_BELOW_M = 0.70
+# 1.00 since 18 December 2026; 0.70 before. See `risk_rules_baseline.stop` in pipeline.yaml.
+OBJECT_STOP_BELOW_M = 1.00
 OBJECT_CAUTION_BELOW_M = 1.50
 HAZARD_STOP_AT_OR_BELOW_M = 2.0
 # 1.8 rather than 2.0 because every run in the archive was recorded at 1.8, the command line's
@@ -476,8 +477,8 @@ def _bearing(value: Any) -> str:
 # builder, and a band a detector supplied is no longer trusted, so this module has to be able to
 # work one out on its own.
 DISTANCE_BANDS_M = (
-    ("VERY_CLOSE", 0.0, 0.7),
-    ("NEAR", 0.7, 1.5),
+    ("VERY_CLOSE", 0.0, 1.0),
+    ("NEAR", 1.0, 1.5),
     ("MID", 1.5, 3.0),
     ("FAR", 3.0, 99.0),
 )

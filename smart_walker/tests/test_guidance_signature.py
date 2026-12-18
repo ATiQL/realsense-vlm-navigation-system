@@ -40,10 +40,10 @@ class TheThresholdsAreTheOnesTheDecisionUses(unittest.TestCase):
     and the decision disagree about the same object."""
 
     def test_the_bands_split_at_the_deterministic_thresholds(self):
-        self.assertEqual(0.7, hdsg.OBJECT_STOP_BELOW_M)
+        self.assertEqual(1.0, hdsg.OBJECT_STOP_BELOW_M)
         self.assertEqual(1.5, hdsg.OBJECT_CAUTION_BELOW_M)
         for distance, expected in ((2.0, "SAFE"), (1.5, "SAFE"), (1.49, "CAUTION"),
-                                   (0.7, "CAUTION"), (0.69, "STOP"), (0.01, "STOP")):
+                                   (1.0, "CAUTION"), (0.99, "STOP"), (0.01, "STOP")):
             with self.subTest(distance=distance):
                 self.assertEqual(expected, hdsg.object_distance_band(distance))
 
@@ -83,13 +83,14 @@ class AMovingObjectCrossingAThresholdIsAChange(unittest.TestCase):
 
     The crossing usually changes the motion decision too, and the signature already carried that.
     It does not always. With the centre blocked by a wall, a moving person on the left closing from
-    0.90 m to 0.40 m crosses the 0.70 m stop threshold while the decision stays STOP, and until
+    0.90 m to 0.40 m crossed the then 0.70 m stop threshold while the decision stayed STOP, and until
     25 August 2026 the two frames produced identical signatures: the person walked into stop range
-    and the walker kept whatever it had already said.
+    and the walker kept whatever it had already said. Since 18 December 2026 the stop distance is
+    1.00 m, so the person now closes from 1.20 m.
     """
 
     def test_the_crossing_changes_the_signature_with_the_decision_unchanged(self):
-        before_authority, before = signature([obj(0.90)], BLOCKED_AHEAD)
+        before_authority, before = signature([obj(1.20)], BLOCKED_AHEAD)
         after_authority, after = signature([obj(0.40)], BLOCKED_AHEAD)
         self.assertEqual("STOP", before_authority["motion_decision"])
         self.assertEqual(before_authority["motion_decision"],
@@ -101,7 +102,7 @@ class AMovingObjectCrossingAThresholdIsAChange(unittest.TestCase):
 
     def test_each_band_is_reached(self):
         bands = [signature([obj(distance)], BLOCKED_AHEAD)[1].split("|")[-1]
-                 for distance in (2.0, 0.90, 0.40)]
+                 for distance in (2.0, 1.20, 0.40)]
         self.assertEqual(["object:person:LEFT:MOVING:SAFE",
                           "object:person:LEFT:MOVING:CAUTION",
                           "object:person:LEFT:MOVING:STOP"], bands)
