@@ -19,6 +19,7 @@ import numpy as np
 
 import support
 from support import event, sectors
+from scripts import hdsg_composed as composed  # noqa: E402
 from scripts import hdsg_runtime as hdsg  # noqa: E402
 
 H, W = 480, 640
@@ -209,14 +210,71 @@ class TheScreenStatesTheWidth(unittest.TestCase):
             "No direction is currently clear. The most open is the left side, open for only "
             "1.20 metres.", text)
 
-    def test_the_model_is_told_the_condition_without_a_number(self):
-        """The model is offered the opening as a condition with no measurement for now, so any
-        number it states for it is refused and the fixed wording, which states the width, shows."""
-        _, prompt = event(intent="FORWARD", opening=NARROW,
-                          lane=sectors(2.50, 2.40, 1.20, ("CLEAR", "CLEAR", "CONSTRAINED")))
-        offered = {fact["fact_id"]: fact for fact in prompt["permitted_facts"]}
-        self.assertIn(hdsg.OPENING_TOO_NARROW, offered)
-        self.assertIsNone(offered[hdsg.OPENING_TOO_NARROW]["measurement"])
+
+
+class TheModelMayStateTheWidth(unittest.TestCase):
+    """Until 19 December 2026 the model was told the condition with no number. On its first live
+    occurrence (T10-narrow_r01) it had nothing it was permitted to state, repeated "The opening is
+    too narrow" until the token limit and took 37 seconds to fail. The width is now a measurement it
+    may state, and the gate checks the stated value like any other."""
+
+    def setUp(self):
+        self.packet, self.prompt = event(
+            intent="FORWARD", opening=NARROW,
+            lane=sectors(1.43, 1.74, 1.18, ("CONSTRAINED", "CLEAR", "CONSTRAINED")))
+
+    def declares_width(self, value):
+        return {"fact_id": hdsg.OPENING_TOO_NARROW,
+                "measurement_id": hdsg.OPENING_WIDTH_MEASUREMENT_ID, "stated_value": value}
+
+    def test_the_model_is_offered_the_width(self):
+        offered = {fact["fact_id"]: fact for fact in self.prompt["permitted_facts"]}
+        self.assertEqual(hdsg.OPENING_WIDTH_MEASUREMENT_ID,
+                         offered[hdsg.OPENING_TOO_NARROW]["measurement"]["measurement_id"])
+
+    def test_the_prompt_marks_the_width_as_the_reason(self):
+        text = composed.describe_permitted_facts(self.prompt, self.packet)
+        line = next(item for item in text.splitlines() if hdsg.OPENING_TOO_NARROW in item)
+        self.assertIn("measured 0.62 metres", line)
+        self.assertIn("how wide the opening ahead is", line)
+        self.assertTrue(line.endswith("<- the reason for the action"), line)
+
+    def test_the_grammar_admits_the_width(self):
+        grammar = (support.ROOT / "config" / "hdsg.vlm_caption.v1.gbnf").read_text(encoding="utf-8")
+        self.assertIn('"m:opening:ahead:width"', grammar)
+
+    def test_a_correct_width_is_accepted(self):
+        candidate = support.caption("The opening ahead is 0.62 metres wide, too narrow for the walker.",
+                                    [self.declares_width(0.62)])
+        codes, scored = support.gate(candidate, self.packet, self.prompt)
+        self.assertEqual([], codes)
+        self.assertEqual(["AGREES"], [item["outcome"] for item in scored])
+
+    def test_the_gap_wording_is_read_as_the_opening(self):
+        candidate = support.caption("The gap ahead is only 0.62 metres wide.",
+                                    [self.declares_width(0.62)])
+        codes, _ = support.gate(candidate, self.packet, self.prompt)
+        self.assertEqual([], codes)
+
+    def test_a_wrong_width_is_refused(self):
+        candidate = support.caption("The opening ahead is 0.55 metres wide, too narrow for the walker.",
+                                    [self.declares_width(0.55)])
+        codes, _ = support.gate(candidate, self.packet, self.prompt)
+        self.assertNotEqual([], codes)
+
+    def test_the_width_given_as_the_path_ahead_is_recorded_as_misattributed(self):
+        """Attribution is recorded rather than refused, as decided on 25 August 2026."""
+        text = "The path ahead is open for 0.62 metres."
+        _, scored = support.gate(support.caption(text, [self.declares_width(0.62)]),
+                                 self.packet, self.prompt)
+        failures = composed.attribution_failures(text, scored, self.packet)
+        self.assertEqual(["MISATTRIBUTED"], [item["reason"] for item in failures])
+
+    def test_the_opening_wording_is_attributed_to_the_opening(self):
+        text = "The opening ahead is 0.62 metres wide, too narrow for the walker."
+        _, scored = support.gate(support.caption(text, [self.declares_width(0.62)]),
+                                 self.packet, self.prompt)
+        self.assertEqual([], composed.attribution_failures(text, scored, self.packet))
 
 
 class TheRecordCarriesTheOpening(unittest.TestCase):

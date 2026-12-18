@@ -41,7 +41,10 @@ assertion-measurement-field ::= "\"measurement_id\"" ws ":" ws "\"" measurement-
 # all of them, so this had never fired; it is reachable whenever the tracker holds no identifier,
 # which is the opening frames of a run and any recovery after it loses every track.
 fact-id ::= "sector:" sector-name | "object:" object-index | "condition:" lower-word
-measurement-id ::= "m:sector:" sector-name ":clearance" | "m:object:" object-index ":distance"
+# The opening width was added on 19 December 2026. Until then the too-narrow condition reached the
+# model with no measurement, so the model had no value it was allowed to state, and on its first live
+# occurrence it repeated "The opening is too narrow" until the token limit (37 seconds).
+measurement-id ::= "m:sector:" sector-name ":clearance" | "m:object:" object-index ":distance" | "m:opening:ahead:width"
 sector-name ::= "left" | "centre" | "right"
 object-index ::= "0" | [1-9] [0-9]*
 

@@ -384,6 +384,9 @@ def measured_value(fact_packet: Mapping[str, Any], measurement_id: str) -> Optio
         for item in fact_packet.get("objects", []):
             if item.get("fact_id") == f"object:{token}":
                 return item.get("distance_m")
+    if kind == "opening" and token == "ahead" and field == "width":
+        opening = fact_packet.get("opening")
+        return None if not isinstance(opening, Mapping) else opening.get("width_m")
     return None
 
 
@@ -400,10 +403,19 @@ SECTOR_TERMS = {
 }
 
 
+# The words that name the too-narrow opening. "opening ahead" and "gap ahead" are listed whole so the
+# longest match wins over the "ahead" inside them, which would otherwise read the width as the centre
+# sector's clearance. Added on 19 December 2026, when the opening width became a measurement the model
+# may state.
+OPENING_TERMS = ("opening ahead", "gap ahead", "opening", "gap", "doorway", "passage")
+
+
 def _fact_terms(fact_id: str, fact_packet: Mapping[str, Any]) -> tuple[str, ...]:
     """Returns the words a caption may use to name one fact."""
     if fact_id in SECTOR_TERMS:
         return SECTOR_TERMS[fact_id]
+    if fact_id == hdsg.OPENING_TOO_NARROW:
+        return OPENING_TERMS
     for item in fact_packet.get("objects", []):
         if item.get("fact_id") == fact_id:
             label = item.get("canonical_label") or item.get("raw_label")
@@ -444,6 +456,8 @@ def _fact_mentions(caption: str, fact_packet: Mapping[str, Any]) -> list[Mention
     fact_ids = list(SECTOR_TERMS) + [
         str(item["fact_id"]) for item in fact_packet.get("objects", []) if item.get("fact_id")
     ]
+    if fact_packet.get("opening"):
+        fact_ids.append(hdsg.OPENING_TOO_NARROW)
     found: dict[tuple[int, int], set[str]] = {}
     for fact_id in fact_ids:
         for term in _fact_terms(fact_id, fact_packet):
@@ -1282,6 +1296,9 @@ def describe_permitted_facts(prompt_packet: Mapping[str, Any],
                     parts.append("meaning how far ahead this side is open, not its width")
                 elif str(item["fact_id"]).startswith("object:"):
                     parts.append("meaning how far away the object is")
+                elif measurement["measurement_id"] == hdsg.OPENING_WIDTH_MEASUREMENT_ID:
+                    parts.append("meaning how wide the opening ahead is at its narrowest, "
+                                 "too narrow for the walker to pass through")
         line = ", ".join(parts)
         if item["fact_id"] == required:
             line += "   <- the reason for the action"

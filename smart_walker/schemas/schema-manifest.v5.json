@@ -83,7 +83,7 @@
     {
       "record_schema": "hdsg.vlm_caption.v1",
       "path": "../config/hdsg.vlm_caption.v1.gbnf",
-      "sha256": "02a7cf737ab07ac543e21ff302db3846458a5daeb586693797e89c554b6708e7"
+      "sha256": "c37cae34fa085080bebdc6bc374a25a31f3fe73c60abf5d31aae5ecccae8fdb6"
     },
     {
       "record_schema": "hdsg.question_route.v2",

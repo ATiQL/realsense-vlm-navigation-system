@@ -1689,6 +1689,18 @@ def _permitted_fact(packet: Mapping[str, Any], fact_id: str) -> Optional[dict]:
             "supporting_fact_ids": [],
             "measurement": measurement,
         }
+    measurement = None
+    opening = packet.get("opening")
+    if fact_id == OPENING_TOO_NARROW and isinstance(opening, Mapping) \
+            and opening.get("width_m") is not None:
+        # The too-narrow condition carries the width it was judged on. Without a measurement the
+        # model had nothing it was permitted to state about the reason for the stop, and on 18
+        # December 2026 it repeated the condition in words until the token limit.
+        measurement = {
+            "measurement_id": OPENING_WIDTH_MEASUREMENT_ID,
+            "unit": "metre",
+            "source_pointer": "/opening/width_m",
+        }
     return {
         "fact_id": fact_id,
         "fact_type": "CONDITION",
@@ -1698,7 +1710,7 @@ def _permitted_fact(packet: Mapping[str, Any], fact_id: str) -> Optional[dict]:
         "grounding": "DERIVED",
         "motion_state": None,
         "supporting_fact_ids": list(fact.get("supporting_fact_ids") or []),
-        "measurement": None,
+        "measurement": measurement,
     }
 
 
