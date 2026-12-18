@@ -855,6 +855,23 @@ def main():
     colour_intrinsics = profile.get_stream(
         rs.stream.color).as_video_stream_profile().get_intrinsics()
     colour_focal_px = float(colour_intrinsics.fx)
+    # The opening-width check places depth pixels in the world, which needs both focal lengths and
+    # the principal point. The depth image is aligned to colour, so the colour intrinsics apply.
+    opening_settings = {
+        "fx": colour_focal_px,
+        "fy": float(colour_intrinsics.fy),
+        "cx": float(colour_intrinsics.ppx),
+        "cy": float(colour_intrinsics.ppy),
+        "mirror_view": bool(args.mirror_view),
+        "min_opening_width_m": hdsg.configured_number(cfg, "free_space", "min_opening_width_m"),
+        "lookahead_m": hdsg.configured_number(cfg, "free_space", "lookahead_m"),
+        "obstacle_min_height_m": hdsg.configured_number(cfg, "free_space", "obstacle_min_height_m"),
+        "obstacle_max_height_m": hdsg.configured_number(cfg, "free_space", "obstacle_max_height_m"),
+        "camera_height_m": hdsg.configured_number(cfg, "free_space", "camera_height_m"),
+        "bin_width_m": hdsg.configured_number(cfg, "free_space", "bin_width_m"),
+        "min_points_per_bin": int(hdsg.configured_number(cfg, "free_space", "min_points_per_bin")),
+        "sample_stride_px": int(hdsg.configured_number(cfg, "free_space", "sample_stride_px")),
+    }
     align = rs.align(rs.stream.color)
     print(f"[hdsg] D455f depth scale = {depth_scale:.6f} m/unit, "
           f"colour focal length = {colour_focal_px:.1f} px")
@@ -1529,6 +1546,7 @@ def main():
     # None until the first depth frame arrives, and recorded as None in any packet built before it,
     # which is the honest value: no frame was measured, rather than a coverage of zero.
     latest_depth_valid_fraction: Optional[float] = None
+    latest_opening: Optional[dict] = None
     latest_observation_id: Optional[str] = None
     observation_images: dict[str, np.ndarray] = {}
     # Capture time of each kept picture on the monotonic clock, in capture order, so pictures older
@@ -1672,6 +1690,7 @@ def main():
             input_method=input_method,
             control_id=control_id,
             recording_dir=recording_dir_ref,
+            opening=latest_opening,
         )
         # Retained so that a question about something that has already happened can be answered
         # from the packet of that event rather than from the frame in front of the camera when the
@@ -2061,6 +2080,9 @@ def main():
                     min_measured_fraction=sector_min_measured,
                 )
                 latest_sector_facts = hdsg.sectors_from_lane_state(lane_state)
+                latest_opening = hdsg.measure_opening(
+                    inference.depth_m, **opening_settings,
+                    path_measured=bool(latest_sector_facts["centre"]["valid"]))
                 latest_lane_geometry = (
                     (lane_state["rows"], lane_state["cols"]) if lane_state else None)
                 # Recorded on every observation, whether or not it crosses the caution threshold.
@@ -2089,6 +2111,7 @@ def main():
                     object_stop_below_m=blocked_threshold_m,
                     object_caution_below_m=object_caution_below_m,
                     hazard_stop_at_or_below_m=hazard_stop_at_or_below_m,
+                    opening=latest_opening,
                 )
                 if latest_authority["selected_sector"] in hdsg.SECTORS:
                     previous_selected_sector = latest_authority["selected_sector"]
@@ -2152,6 +2175,7 @@ def main():
                             object_stop_below_m=blocked_threshold_m,
                             object_caution_below_m=object_caution_below_m,
                             hazard_stop_at_or_below_m=hazard_stop_at_or_below_m,
+                            opening=latest_opening,
                         )
                         # This decision was taken with no previous selection, the walker having
                         # just reoriented, so the record says so.

@@ -71,12 +71,13 @@ REQUEST_FOR_MODE = {
 
 def fact_packet(intent="FORWARD", object_advisory="CAUTION", lane=None, objects=(),
                 response_mode="MORE_DETAIL", previous_selected_sector=None,
-                trigger_type="USER_REQUESTED", input_method=None, control_id=None):
+                trigger_type="USER_REQUESTED", input_method=None, control_id=None, opening=None):
     lane = sectors() if lane is None else lane
     authority = hdsg.determine_authority(
         intent, object_advisory, lane, objects=list(objects),
         previous_selected_sector=previous_selected_sector,
         sector_choice_tolerance_m=0.10,
+        opening=opening,
     )
     # The request and the response mode are one decision recorded twice, and the runtime refuses a
     # catalogue entry whose mode disagrees with the packet. This read
@@ -92,6 +93,8 @@ def fact_packet(intent="FORWARD", object_advisory="CAUTION", lane=None, objects=
     # pressed" is distinguished from one that did not care. `if control_id:` collapsed the two.
     if control_id is not None:
         extra["control_id"] = control_id
+    if opening is not None:
+        extra["opening"] = opening
     return hdsg.build_fact_packet(
         run_id="run_t", event_id="evt_1", observation_id="obs_1", ticket_id=None,
         timestamp_ms=1.0, intent=intent, trigger_type=trigger_type,

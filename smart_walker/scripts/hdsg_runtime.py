@@ -163,7 +163,7 @@ SECTORS = ("LEFT", "CENTRE", "RIGHT")
 # measurement" beside "a chair is 1.20 metres away" reads as a contradiction.
 #
 # Naming free space says which of the two is missing. The words are the person's, not the code's:
-# `free_space` in `pipeline.yaml` is the unimplemented corridor-width measurement, a different thing,
+# `free_space` in `pipeline.yaml` is the opening-width measurement, a different thing,
 # and no sentence here is a claim about it.
 #
 # Written in the first person until 25 August 2026 ("I cannot measure the free space around me"),
@@ -880,6 +880,118 @@ def configured_number(cfg: Mapping[str, Any], *path: str) -> float:
     return float(node)
 
 
+OPENING_TOO_NARROW = "condition:opening_too_narrow"
+OPENING_WIDTH_MEASUREMENT_ID = "m:opening:ahead:width"
+# The fixed wording for a too-narrow opening, stating its width (Atiq, 18 December 2026). The
+# second form covers a record without a width, which `measure_opening` never produces when it
+# reports `too_narrow`, and is kept so a malformed record cannot crash the sentence.
+OPENING_TOO_NARROW_WIDTH_TEXT = "The opening ahead is {value} wide, too narrow for the walker."
+OPENING_TOO_NARROW_TEXT = "The opening ahead is too narrow for the walker."
+
+
+def measure_opening(
+    depth_m: Any,
+    *,
+    fx: float,
+    fy: float,
+    cx: float,
+    cy: float,
+    mirror_view: bool,
+    min_opening_width_m: float,
+    lookahead_m: float,
+    obstacle_min_height_m: float,
+    obstacle_max_height_m: float,
+    camera_height_m: float,
+    bin_width_m: float,
+    min_points_per_bin: int,
+    sample_stride_px: int,
+    path_measured: bool = True,
+) -> Optional[dict]:
+    """Measures the opening straight ahead and whether the walker fits through it.
+
+    Every `sample_stride_px`-th pixel of the depth image is placed in the world from the camera's
+    focal lengths and principal point. A point counts as something the walker could hit when it is
+    no further than `lookahead_m` ahead and its height above the floor lies in the obstacle band,
+    which leaves out the floor and anything above the rig. The points are counted in columns
+    `bin_width_m` wide across the path, and a column holding at least `min_points_per_bin` of them
+    is occupied, so a few stray depth readings do not make an edge.
+
+    The opening is the free span between the nearest occupied column left of the centre line and
+    the nearest one on its right, taken over everything up to `lookahead_m` ahead. It is therefore
+    the narrowest point the walker would have to pass on a straight path, not the gap at one
+    distance.
+
+    The check applies only when the two columns on either side of the centre line are free. A
+    thing standing on the walker's line has no opening through it, and it is left to the distance
+    rules, which slow the walker below 1.5 m and stop it below 1.0 m (Atiq, 18 December 2026). Where
+    nothing is seen on one side the opening has no measurable edge there, and no width is reported.
+
+    `path_measured` is false when the centre strip itself carried too little depth to report a
+    clearance. The check then does not apply: in SD-P-06_r01 the camera stood 0.3 m from a wall,
+    closer than it can measure, 1.3 per cent of the image held a reading, and those stray readings
+    alone made a "0.10 m opening".
+
+    Returns None when there is no depth image, otherwise a record of what was found. `too_narrow`
+    is true only for a measured width below `min_opening_width_m`.
+    """
+    if np is None or depth_m is None or not hasattr(depth_m, "shape") or len(depth_m.shape) < 2:
+        return None
+    stride = max(1, int(sample_stride_px))
+    sampled = np.asarray(depth_m, dtype=np.float32)[::stride, ::stride]
+    rows, cols = np.mgrid[0:depth_m.shape[0]:stride, 0:depth_m.shape[1]:stride]
+    rows = rows[: sampled.shape[0], : sampled.shape[1]]
+    cols = cols[: sampled.shape[0], : sampled.shape[1]]
+    ahead = sampled
+    valid = np.isfinite(ahead) & (ahead > 0.0) & (ahead <= float(lookahead_m))
+    across = (cols.astype(np.float32) - float(cx)) * ahead / float(fx)
+    if mirror_view:
+        # The picture is not flipped under --mirror_view, so the person's left is the image's
+        # right, as in `compute_lane_state`.
+        across = -across
+    below_camera = (rows.astype(np.float32) - float(cy)) * ahead / float(fy)
+    height = float(camera_height_m) - below_camera
+    hit = valid & (height >= float(obstacle_min_height_m)) & (height <= float(obstacle_max_height_m))
+    record = {
+        "width_m": None,
+        "min_width_m": float(min_opening_width_m),
+        "lookahead_m": float(lookahead_m),
+        "too_narrow": False,
+        "applicable": True,
+        "reason": None,
+    }
+    if not path_measured:
+        record["applicable"] = False
+        record["reason"] = "PATH_NOT_MEASURED"
+        return record
+    xs = across[hit]
+    if xs.size == 0:
+        record["reason"] = "NO_EDGE_IN_RANGE"
+        return record
+    width = float(bin_width_m)
+    index = np.floor(xs / width).astype(np.int64)
+    values, counts = np.unique(index, return_counts=True)
+    occupied = values[counts >= int(min_points_per_bin)]
+    if occupied.size == 0:
+        record["reason"] = "NO_EDGE_IN_RANGE"
+        return record
+    # Column -1 spans [-bin, 0) and column 0 spans [0, bin): the two either side of the centre line.
+    if np.any((occupied == -1) | (occupied == 0)):
+        record["applicable"] = False
+        record["reason"] = "OBJECT_ON_PATH"
+        return record
+    left = occupied[occupied < 0]
+    right = occupied[occupied > 0]
+    if left.size == 0 or right.size == 0:
+        record["reason"] = "NO_EDGE_ON_LEFT" if left.size == 0 else "NO_EDGE_ON_RIGHT"
+        return record
+    # The free span runs from the inner face of the nearest left column, its right boundary, to the
+    # inner face of the nearest right column, its left boundary.
+    span = (float(right.min()) - float(left.max() + 1)) * width
+    record["width_m"] = round(span, 3)
+    record["too_narrow"] = span < float(min_opening_width_m)
+    return record
+
+
 def determine_authority(
     intent: str,
     object_advisory: str,
@@ -890,8 +1002,15 @@ def determine_authority(
     object_stop_below_m: float = OBJECT_STOP_BELOW_M,
     object_caution_below_m: float = OBJECT_CAUTION_BELOW_M,
     hazard_stop_at_or_below_m: float = HAZARD_STOP_AT_OR_BELOW_M,
+    opening: Optional[Mapping[str, Any]] = None,
 ) -> dict:
-    """Applies the approved finite deterministic action and sector-selection policy."""
+    """Applies the approved finite deterministic action and sector-selection policy.
+
+    `opening` is the record `measure_opening` returns. Where it reports the opening ahead as too
+    narrow, the centre counts as blocked and `condition:opening_too_narrow` is its cause, unless an
+    object already blocks the centre on distance, which then remains the cause. Callers that pass
+    nothing, the tests and the replays among them, decide exactly as before.
+    """
     intent = str(intent or "NONE").upper()
     object_advisory = str(object_advisory or "STOP").upper()
     if object_advisory not in SEVERITY:
@@ -920,11 +1039,28 @@ def determine_authority(
         order = {"CLEAR": 0, "CONSTRAINED": 1, "BLOCKED": 2, "UNKNOWN": 3}
         if order[object_status] > order.get(effective_statuses.get(sector, "UNKNOWN"), 3):
             effective_statuses[sector] = object_status
+    rules: list[dict] = []
+    centre_object = binding_object_by_sector.get("CENTRE")
+    centre_object_blocks = (
+        centre_object is not None
+        and effective_statuses.get("CENTRE") == "BLOCKED"
+        and float(centre_object["distance_m"]) < object_stop_below_m
+    )
+    opening_cause = bool(opening and opening.get("too_narrow")) and not centre_object_blocks
+    if opening_cause:
+        # Atiq, 18 December 2026: an opening narrower than the walker needs makes the path ahead
+        # count as blocked, and the ordinary rules below then redirect to an open side or stop.
+        if effective_statuses.get("CENTRE") != "UNKNOWN":
+            effective_statuses["CENTRE"] = "BLOCKED"
+        rules.append({
+            "fact_id": OPENING_TOO_NARROW,
+            "rule_id": "opening.too_narrow",
+            "supporting_fact_ids": ["sector:centre"],
+        })
     clear = [name for name in SECTORS if effective_statuses.get(name) == "CLEAR"]
     sector_advisory = "SAFE" if len(clear) == 3 else ("STOP" if not clear else "CAUTION")
     scene_advisory = max((object_advisory, sector_advisory), key=lambda item: SEVERITY[item])
     intended = {"FORWARD": "CENTRE", "LEFT": "LEFT", "RIGHT": "RIGHT"}.get(intent)
-    rules: list[dict] = []
 
     def binding(fact_ids: list[str], source: str) -> dict:
         """Names the measured elements that produced this decision, primary first.
@@ -1023,6 +1159,8 @@ def determine_authority(
     intended_fact = f"sector:{intended.lower()}"
     intended_object = binding_object_by_sector.get(intended)
     intended_binding_fact = intended_object.get("fact_id") if intended_object is not None else intended_fact
+    if opening_cause and intended == "CENTRE":
+        intended_binding_fact = OPENING_TOO_NARROW
     interaction_state = "GUIDANCE_ACTIVE"
     selection_status = "SELECTED"
     selection_options: list[str] = []
@@ -1048,8 +1186,9 @@ def determine_authority(
                 decision, selected = "STOP", "NONE"
                 selection_status = "UNAVAILABLE"
                 action_ids = ["condition:no_clear_sector"]
-                if intended_object is not None:
-                    # An object blocking the intended sector is named alongside the condition.
+                if intended_binding_fact != intended_fact:
+                    # An object blocking the intended sector is named alongside the condition, and
+                    # so is a too-narrow opening ahead, which blocks it in the same way.
                     #
                     # Until 25 August 2026 the condition stood alone here, so a scene whose depth
                     # strips all failed while a chair 0.40 metres ahead measured cleanly produced a
@@ -1343,8 +1482,13 @@ def build_fact_packet(
     control_id: Optional[str] = None,
     recording_dir: Optional[str] = None,
     source_mode: str = "LIVE",
+    opening: Optional[Mapping[str, Any]] = None,
 ) -> dict:
     """Builds the complete pre-VLM evidence record for one event.
+
+    `opening` is the opening-width record from `measure_opening`, added on 18 December 2026. It is
+    written only when supplied, so a packet built without it, as every earlier record was, keeps the
+    shape it had.
 
     `recording_dir` names the directory holding the synchronised RGB and depth files for this
     run, relative to the telemetry log. When it is supplied the observation references point at
@@ -1483,6 +1627,8 @@ def build_fact_packet(
             },
         },
     }
+    if opening is not None:
+        packet["opening"] = dict(opening)
     return packet
 
 
@@ -1885,6 +2031,14 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
                 "measurement_id": f"m:object:{fact_id.split(':', 1)[1]}:distance",
                 "formatted_value": formatted})
             return object_sentence(label, "is detected", bearing_text, formatted)
+        if fact_id == OPENING_TOO_NARROW:
+            width = (fact_packet.get("opening") or {}).get("width_m")
+            if width is None:
+                return OPENING_TOO_NARROW_TEXT
+            formatted = _format_measurement(width)
+            substitutions.append({"measurement_id": OPENING_WIDTH_MEASUREMENT_ID,
+                                  "formatted_value": formatted})
+            return OPENING_TOO_NARROW_WIDTH_TEXT.format(value=formatted)
         if not fact_id.startswith("sector:"):
             return None
         name = fact_id.split(":", 1)[1]
@@ -1977,6 +2131,11 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
             cause = f"{cause_text} " if cause_text else ""
             cause_place = (cause_id.split(":", 1)[1]
                            if cause_text and cause_id.startswith("sector:") else None)
+            if cause_id == OPENING_TOO_NARROW:
+                # The path ahead can read far while its opening is too narrow to enter, so it is not
+                # offered as the most open direction in the sentence that has just said it is not
+                # passable.
+                valid = [item for item in valid if item[0] != "centre"] or valid
             # Ties settle on the sector order rather than on dictionary order, so the same scene
             # names the same sector on every run.
             widest = max(valid, key=lambda item: (item[1], -SECTORS.index(item[0].upper())))

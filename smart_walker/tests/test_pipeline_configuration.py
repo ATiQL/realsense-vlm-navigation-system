@@ -14,6 +14,7 @@ import unittest
 
 import yaml
 
+import support
 from support import CONFIG
 
 from scripts import hdsg_runtime as hdsg
@@ -115,22 +116,35 @@ class TheRuntimeConstantsAgreeWithTheFile(unittest.TestCase):
 
 class TheFileDescribesTheSystemThatReadsIt(unittest.TestCase):
 
-    def test_the_unimplemented_block_is_the_only_unread_one(self):
-        """The header claims every block is read except `free_space`, which is marked NOT YET
-        IMPLEMENTED. A block nothing reads that is not marked reads as an active part of the
-        specification and is not one, which is why four such blocks were removed on 23 August 2026.
-        """
+    def test_the_file_holds_exactly_the_blocks_the_system_reads(self):
+        """Every block is read, `free_space` included since 18 December 2026. A block nothing reads
+        reads as an active part of the specification and is not one, which is why four such blocks
+        were removed on 23 August 2026."""
         cfg = pipeline()
         self.assertEqual({"depth", "bearing", "free_space", "risk_rules_baseline", "sector"},
                          set(cfg))
 
-    def test_the_unread_parameters_are_all_inside_that_block(self):
-        """Asserted by naming them, so a later block added and forgotten does not pass silently."""
-        self.assertEqual({"central_wedge_deg", "sample_rows", "min_gap_width_m"},
-                         set(pipeline()["free_space"]))
+    def test_every_free_space_parameter_is_read_by_the_live_script(self):
+        """Asserted by naming them, so a parameter added and forgotten does not pass silently. The
+        three placeholders this block held until 18 December 2026 were read by nothing."""
+        keys = {"min_opening_width_m", "lookahead_m", "obstacle_min_height_m",
+                "obstacle_max_height_m", "camera_height_m", "bin_width_m", "min_points_per_bin",
+                "sample_stride_px"}
+        self.assertEqual(keys, set(pipeline()["free_space"]))
+        source = (support.ROOT / "scripts" / "realsense_vlm_on_change_qwen.py").read_text(
+            encoding="utf-8")
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                self.assertIn(f'"free_space", "{key}"', source)
+
+    def test_the_opening_minimum_is_the_rig_width_plus_the_margin(self):
+        """0.533 m of rig and 0.20 m of margin, both from the laboratory on 18 December 2026."""
+        self.assertAlmostEqual(0.533 + 0.20, pipeline()["free_space"]["min_opening_width_m"],
+                               places=2)
 
     def test_the_two_rules_the_file_calls_unfirable_need_the_unread_block_or_an_empty_list(self):
-        """`corridor_narrow` needs `free_space`, which is not implemented, and `hazard_within`
+        """`corridor_narrow` reads a corridor width the baseline is never given, the opening check
+        acting through the decision instead since 18 December 2026, and `hazard_within`
         needs an object mapped to the hazard class, which no detector class reaches. Both are kept
         because the measurements are wanted; the file says so and the ontology agrees."""
         ontology = yaml.safe_load((CONFIG / "ontology.yaml").read_text(encoding="utf-8"))

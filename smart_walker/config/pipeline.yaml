@@ -9,7 +9,7 @@
 # The file's digest is folded into `runtime_configuration_hash` and recorded with every run, so two
 # runs carrying the same hash were configured identically.
 #
-# **Every block below is read by the live pipeline**, except `free_space`, which is marked. Four
+# **Every block below is read by the live pipeline**, `free_space` included since 18 December 2026. Four
 # blocks that nothing read were removed on 23 August 2026: `open_vocab`, eighteen prompts for an
 # open-vocabulary detector the system does not use; `depth.monocular_bins_norm` and `depth.mode`,
 # for a camera with no depth sensor, where the D455f has one and `source_depth` is hardcoded to
@@ -56,46 +56,41 @@ bearing:
   right_min: 0.66
 
 free_space:
-  # Whether the walker fits through the gap ahead, which is a different question from how far away
-  # the nearest object is. A corridor can be clear for four metres and still too narrow to enter.
+  # Whether the walker fits through the opening ahead, which is a different question from how far
+  # away the nearest thing is. A doorway can be clear for four metres and still too narrow to enter.
+  # The sector clearances cannot answer it: their strips are fixed in the image, not in the world,
+  # so the centre strip covers about 0.6 m of real width at 1 m and 1.9 m at 3 m.
   #
-  # NOT YET IMPLEMENTED. `corridor_min_width_m` is set to None at every site that builds a scene, so
-  # the `stop:corridor_narrow` rule below has never fired. The parameters are retained rather than
-  # removed because the measurement is wanted, and are to be measured in the laboratory.
+  # Implemented 18 December 2026, with every value below chosen or measured by Atiq at the lab:
   #
-  # **Why the existing sector clearances cannot answer this.** `compute_lane_state` splits the image
-  # into three fixed vertical bands and takes the median depth in each, which reports how far the
-  # camera can see in each band. The bands are fixed in the image, not in the world: the centre band
-  # covers roughly 0.6 m of real width at 1 m and 1.9 m at 3 m. Distance and width are different
-  # measurements and neither implies the other, so a doorway 0.75 m wide reads as a clear centre.
+  # - The rig is 21 in (0.533 m) wide at its widest point; the opening must leave 0.20 m beyond
+  #   that, so it must be at least 0.73 m wide.
+  # - The opening is judged at its narrowest point anywhere up to 1.5 m ahead, not at one fixed
+  #   distance.
+  # - Only things from 0.10 m above the floor up to the rig's top, 34.8 in (0.884 m), count. The
+  #   floor and anything higher than the rig are ignored.
+  # - The camera is 25.5 in (0.648 m) above the floor, in the middle of the rig; its tilt
+  #   (-0.4 degrees forward) moves a point 1.5 m ahead by about 1 cm and is not corrected.
+  # - A too-narrow opening makes the path ahead count as blocked, so the ordinary rules then turn
+  #   the walker towards an open side or stop it.
+  # - The check applies only when the line straight ahead is itself free. A thing standing on that
+  #   line is left to the distance rules (Slow down below 1.5 m, Stop below 1.0 m), so a box or a
+  #   person ahead gives the same advice as before.
   #
-  # **The measurement.** For each sampled row of the depth image, find the longest unbroken run of
-  # columns whose depth is at least the lookahead distance. Convert that run from pixels to metres
-  # as `width_m = pixels * depth_m / fx`, where fx is the depth stream's horizontal focal length in
-  # pixels. fx is not currently read; it comes from the RealSense stream profile beside where
-  # `depth_scale` is read at startup. Take the narrowest run across the sampled rows.
-  #
-  # **Open, to be settled from measurements taken in the laboratory. Do not pick defaults for these.**
-  #   1. The walker's width at its widest point in normal use, usually the handgrips or the rear
-  #      legs. Every threshold here is relative to it and it is not recorded anywhere in the repo.
-  #   2. The clearance margin a person who is unsteady needs beyond that width. `min_gap_width_m`
-  #      below is 0.60, narrower than most walkers, so it was never a considered value.
-  #   3. Whether to report the narrowest gap anywhere within stopping range, or the gap at a fixed
-  #      lookahead. The first is the safer reading and costs nothing extra.
-  #   4. The camera's height above the floor and its tilt. Without these, image rows cannot be
-  #      converted to physical heights, and the measurement can only be taken across a band of rows
-  #      as `compute_lane_state` already does, which makes the height approximate rather than
-  #      metric. It matters because a doorway is clear at floor level and narrows at handle height,
-  #      and a table is clear underneath and blocked at waist height, so the gap has to be measured
-  #      across a range of heights rather than one.
-  #
-  # These four are collected with everything else blocked on the laboratory in
-  # `thesis/Claude Session/LAB_SESSION_CHECKLIST.md`, sections A and B2. Section B2 lists the gap
-  # scenes to capture with their true widths measured, without which a computed width can be
-  # plotted but not checked.
-  central_wedge_deg: 20  # +/- degrees around the centreline searched for the gap
-  sample_rows: 12        # how many rows of the depth image the width is measured across
-  min_gap_width_m: 0.60  # placeholder, see open question 2
+  # The measurement, in `measure_opening` in realsense_vlm_on_change_qwen.py: every
+  # `sample_stride_px`-th depth pixel is placed in the world with the colour camera's focal
+  # lengths (the depth image is aligned to colour); the points within `lookahead_m` ahead and
+  # within the height band are counted in `bin_width_m` columns across the path; a column holding
+  # at least `min_points_per_bin` points is occupied. The opening is the free span between the
+  # nearest occupied column left of the centre line and the nearest on its right.
+  min_opening_width_m: 0.73
+  lookahead_m: 1.5
+  obstacle_min_height_m: 0.10
+  obstacle_max_height_m: 0.884
+  camera_height_m: 0.648
+  bin_width_m: 0.02
+  min_points_per_bin: 5
+  sample_stride_px: 4
 
 risk_rules_baseline:
   # The object advisory: SAFE, CAUTION or STOP, computed by `compute_baseline_risk` and passed to

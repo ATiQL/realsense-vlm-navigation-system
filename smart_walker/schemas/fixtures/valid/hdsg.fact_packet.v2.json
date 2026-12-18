@@ -100,7 +100,7 @@
       "branch": "fixture",
       "dirty": false
     },
-    "configuration_hash": "sha256:08c06e9163946e253265d3ef96ed3226e5621bc9b2bade15cfcccca2bf55ece6",
+    "configuration_hash": "sha256:972973f3c984e4f5253843eff775ef10cd0377e08ec8edaa7821105a65ea40a8",
     "ontology_hash": "sha256:8c587addcdb840a02d74e222a2d1489f00d7c0ca542b47445037b9c8b7083aca",
     "detector_model": "yolov8n.pt",
     "detector_confidence_threshold": 0.35,

@@ -42,6 +42,57 @@
     },
     "configuration": {
       "$ref": "#/definitions/configuration"
+    },
+    "opening": {
+      "type": "object",
+      "description": "The opening ahead and whether the walker fits through it, from measure_opening. Added 18 December 2026 and written only by runs from then on; earlier records do not carry it. width_m is the free span between the nearest things left and right of the centre line up to lookahead_m ahead, null where no edge was found on a side or the check did not apply.",
+      "additionalProperties": false,
+      "required": [
+        "width_m",
+        "min_width_m",
+        "lookahead_m",
+        "too_narrow",
+        "applicable",
+        "reason"
+      ],
+      "properties": {
+        "width_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "min_width_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lookahead_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "too_narrow": {
+          "type": "boolean"
+        },
+        "applicable": {
+          "type": "boolean",
+          "description": "False when something stands on the walker's own line, which the distance rules handle instead, or when the centre strip carried too little depth to measure the path ahead."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            null,
+            "NO_EDGE_IN_RANGE",
+            "NO_EDGE_ON_LEFT",
+            "NO_EDGE_ON_RIGHT",
+            "OBJECT_ON_PATH",
+            "PATH_NOT_MEASURED"
+          ]
+        }
+      }
     }
   },
   "definitions": {
