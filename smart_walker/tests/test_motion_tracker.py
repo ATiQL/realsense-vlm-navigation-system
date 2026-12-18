@@ -197,14 +197,15 @@ class MovementIsTheNetDisplacement(unittest.TestCase):
         return states
 
     def test_a_still_object_with_noise_is_not_moving(self):
-        """A chair at 5 m whose box wobbles by 2 px and whose depth wobbles by 0.02 m.
+        """A chair at 3.5 m whose box wobbles by 2 px and whose depth wobbles by 0.02 m.
 
-        Each step is then about 0.066 m. Three steps summed exceed the 0.12 m threshold, which is
-        what the previous rule tested, while their vector sum is a single step.
+        Each step is then about 0.054 m. Three steps summed exceed the 0.12 m threshold, which is
+        what the previous rule tested, while their vector sum is a single step. The chair is placed
+        inside the 4 m movement range so that the rule itself is what is tested.
         """
         centres = [300.0 + (2.0 if index % 2 else -2.0) for index in range(16)]
-        distances = [5.0 + (0.02 if index % 2 else -0.02) for index in range(16)]
-        step_m = math.hypot(4.0 * 5.0 / 385.0, 0.04)
+        distances = [3.5 + (0.02 if index % 2 else -0.02) for index in range(16)]
+        step_m = math.hypot(4.0 * 3.5 / 385.0, 0.04)
         self.assertGreater(3 * step_m, 0.12)
         self.assertNotIn("MOVING", self.run_track(centres, distances))
 
@@ -212,3 +213,55 @@ class MovementIsTheNetDisplacement(unittest.TestCase):
         """A chair at 2 m closing by 0.10 m per observation."""
         distances = [3.0 - 0.10 * index for index in range(16)]
         self.assertEqual("MOVING", self.run_track([300.0] * 16, distances)[-1])
+
+
+class MovementIsJudgedOnlyWithinRange(unittest.TestCase):
+    """Movement is judged only for objects closer than `max_motion_range_m`, 4 m by default.
+
+    Further away the depth reading varies by more than the movement threshold from frame to frame.
+    In run SD-P-01_r05 a still chair at 7.2 m was labelled MOVING.
+    """
+
+    def run_track(self, distances, tracker=None):
+        tracker = tracker or hdsg.MotionTracker(focal_px=385.0)
+        records = []
+        for index, distance in enumerate(distances):
+            records.append(tracker.update(textured_frame(), [detection(1, 300.0, distance)],
+                                          index * 300.0)[0])
+        return records
+
+    def test_a_far_object_with_large_depth_noise_is_not_moving(self):
+        """A still chair at 7 m whose depth reading wanders by up to 0.25 m.
+
+        Without the limit the same readings are labelled MOVING, so the limit is what keeps the
+        label off.
+        """
+        rng = np.random.default_rng(5)
+        distances = [7.0 + float(value) for value in rng.uniform(-0.25, 0.25, 30)]
+        unlimited = self.run_track(distances, hdsg.MotionTracker(focal_px=385.0,
+                                                                 max_motion_range_m=None))
+        self.assertIn("MOVING", [record["motion_state"] for record in unlimited])
+        records = self.run_track(distances)
+        self.assertNotIn("MOVING", [record["motion_state"] for record in records])
+        self.assertIn("MOTION_BEYOND_RANGE", records[-1]["motion_reason_codes"])
+
+    def test_a_close_object_is_still_judged(self):
+        """A chair at 3.5 m closing by 0.10 m per observation is MOVING, as before the limit."""
+        distances = [3.5 - 0.10 * index for index in range(16)]
+        records = self.run_track(distances)
+        self.assertNotIn("MOTION_BEYOND_RANGE", records[-1]["motion_reason_codes"])
+        self.assertEqual("MOVING", records[-1]["motion_state"])
+
+    def test_a_label_is_cleared_when_the_object_moves_out_of_range(self):
+        """A chair moving away is MOVING while close and UNCONFIRMED once past 4 m."""
+        distances = [2.0 + 0.25 * index for index in range(14)]
+        records = self.run_track(distances)
+        states = [record["motion_state"] for record in records]
+        self.assertIn("MOVING", states[:8])
+        self.assertGreater(distances[-1], 4.0)
+        self.assertEqual("UNCONFIRMED", states[-1])
+
+    def test_none_removes_the_limit(self):
+        distances = [7.0 - 0.10 * index for index in range(16)]
+        tracker = hdsg.MotionTracker(focal_px=385.0, max_motion_range_m=None)
+        self.assertEqual("MOVING", self.run_track(distances, tracker)[-1]["motion_state"])

@@ -506,6 +506,13 @@ class MotionTracker:
     stationary_threshold_m: float = 0.05
     confirmation_observations: int = 4
     lost_after_observations: int = 12
+    # Movement is judged only for objects closer than this distance. Further away, the camera's
+    # depth reading varies by more than `movement_threshold_m` from frame to frame, so a still
+    # object can pass the threshold on noise alone. In run SD-P-01_r05 a still chair at 7.2 m was
+    # labelled MOVING. The value is 4 m because Intel states the D455's depth accuracy at 4 m.
+    # Beyond it an object is still detected and its distance reported, and its movement is left
+    # UNCONFIRMED. None removes the limit.
+    max_motion_range_m: Optional[float] = 4.0
     # The colour stream's horizontal focal length in pixels, which converts a shift in pixels into a
     # distance in metres and therefore scales every motion score against `movement_threshold_m`.
     #
@@ -643,7 +650,20 @@ class MotionTracker:
             # must exceed movement_threshold_m, and it must persist for confirmation_observations
             # consecutive frames. If that is too loose it is a threshold to measure and tune, not a
             # class list to guess from.
-            if not tracked:
+            beyond_range = (
+                self.max_motion_range_m is not None
+                and current.depth_m is not None
+                and current.depth_m > self.max_motion_range_m
+            )
+            if tracked and beyond_range:
+                # The object is too far away for its movement to be told apart from measurement
+                # noise, so no state is claimed. Any earlier state is cleared, so a label given
+                # while the object was close is not carried on after it has moved out of range.
+                self.moving_hits[track_id] = 0
+                self.stationary_hits[track_id] = 0
+                self.confirmed_states.pop(track_id, None)
+                reasons.append("MOTION_BEYOND_RANGE")
+            elif not tracked:
                 # An untracked detection is not classified at all. Its key is its position in the
                 # list, and index 1 is a different object from one frame to the next, so a history
                 # accumulated under it is not a history of anything. Reporting UNCONFIRMED says

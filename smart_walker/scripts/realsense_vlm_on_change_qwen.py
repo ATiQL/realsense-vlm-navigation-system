@@ -612,6 +612,8 @@ def main():
     ap.add_argument("--movement_threshold_m", type=float, default=0.12)
     ap.add_argument("--stationary_threshold_m", type=float, default=0.05)
     ap.add_argument("--movement_confirmation_observations", type=int, default=4)
+    ap.add_argument("--movement_max_range_m", type=float, default=4.0,
+                    help="judge movement only for objects closer than this; 0 removes the limit")
     ap.add_argument("--more_detail_freshness_s", type=float, default=5.0)
     ap.add_argument("--reassessment_cooldown_s", type=float, default=1.5)
     ap.add_argument("--post_reorientation_stable_observations", type=int, default=4)
@@ -822,6 +824,7 @@ def main():
         "movement_threshold_m": args.movement_threshold_m,
         "stationary_threshold_m": args.stationary_threshold_m,
         "movement_confirmation_observations": args.movement_confirmation_observations,
+        "movement_max_range_m": args.movement_max_range_m,
         "more_detail_freshness_s": args.more_detail_freshness_s,
         "reassessment_cooldown_s": args.reassessment_cooldown_s,
         "post_reorientation_stable_observations": args.post_reorientation_stable_observations,
@@ -914,6 +917,7 @@ def main():
         stationary_threshold_m=args.stationary_threshold_m,
         confirmation_observations=max(2, args.movement_confirmation_observations),
         focal_px=colour_focal_px,
+        max_motion_range_m=args.movement_max_range_m if args.movement_max_range_m > 0 else None,
     )
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_id = f"run_{run_stamp}"
