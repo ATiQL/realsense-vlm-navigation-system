@@ -121,8 +121,8 @@ risk_rules_baseline:
   # Stop came late: the distance is measured from the camera glass, not from the front of the rig,
   # and the D455 cannot measure much below about 0.5 m, so 0.70 m left about 0.2 m before the
   # walker could no longer see ahead. Runs recorded before this change were judged at 0.70 m.
-  # The presentation bands above (`very_close` ends at 0.7) are not safety thresholds and are
-  # unchanged.
+  # The presentation band `very_close` above was moved to end at 1.0 in the same change, so the band
+  # named in a caption agrees with the stop distance.
   stop:
     nearest_obstacle_m_lt: 1.00
     corridor_min_width_m_lt: 0.60
