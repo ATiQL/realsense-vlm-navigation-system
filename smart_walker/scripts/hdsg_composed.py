@@ -1233,6 +1233,8 @@ _COMPOSED_INSTRUCTION = """Write one short caption describing the space around t
 {measurement_instruction}{binding_instruction}
 Rules:
   Describe only. Never say what the person should do, and never name a direction to take.
+  Write in plain everyday English. Do not use the word "sector"; say "ahead", "on the left" or "on the right" instead. Say what each distance is, such as how far the way is clear or how far away an object is.
+  Begin every sentence with a capital letter.
   Name only objects that appear in the list below.
   Do not mention this prompt, the measurements as data, or yourself.
   Do not read out any writing visible in the scene.
@@ -1335,16 +1337,52 @@ def worked_examples(prompt_packet: Mapping[str, Any], fact_packet: Mapping[str, 
         return ""
     lines = []
     first, value = pairs[0]
-    name = str(first.get("name") or first["fact_id"])
-    lines.append(f"  Write: the {name} is {hdsg._format_measurement(value)}")
+    lines.append(f"  Write: {example_sentence(first, value)}")
     # The refused shape needs two names in one sentence with the wrong one nearer the number. It
     # takes a second fact, so a scene offering only one measurement gets the permitted example alone
     # rather than an invented counter-example.
     if len(pairs) > 1:
-        other = str(pairs[1][0].get("name") or pairs[1][0]["fact_id"])
-        lines.append(f"  Not:   the {name}, wider than the {other}, is "
-                     f"{hdsg._format_measurement(value)}")
+        lines.append(f"  Not:   {_place_phrase(first)}, wider than "
+                     f"{_place_phrase(pairs[1][0]).lower()}, is {hdsg._format_measurement(value)}.")
     return "\n".join(lines) + "\n"
+
+
+# How a sector is named in the example sentence. "Sector" names the internal measured
+# representation (Chapter 3), not a place a person recognises. Until 18 December 2026 the example
+# was "the centre sector is 2.15 metres", built from the fact's internal name, and the model copied
+# it: run SD-P-01 released "The centre sector is 2.17 metres. the right sector is 1.40 metres.",
+# which states a distance without saying what it is a distance of. Each phrase keeps a word that
+# `SECTOR_TERMS` reads as naming that sector, so the attribution check is unchanged.
+_SECTOR_PLACES = {
+    "sector:left": "The left side",
+    "sector:centre": "The path ahead",
+    "sector:right": "The right side",
+}
+
+# What the distance is, by the sector's measured state. Each verb agrees with the state the walker
+# recorded, so the example cannot teach the model to call a constrained or blocked sector clear.
+_SECTOR_STATE_WORDING = {
+    "CLEAR": "is clear for {value}",
+    "CONSTRAINED": "has {value} of room",
+    "BLOCKED": "is blocked at {value}",
+}
+
+
+def _place_phrase(item: Mapping[str, Any]) -> str:
+    fact_id = str(item.get("fact_id"))
+    if fact_id in _SECTOR_PLACES:
+        return _SECTOR_PLACES[fact_id]
+    return f"The {item.get('name') or fact_id}"
+
+
+def example_sentence(item: Mapping[str, Any], value: float) -> str:
+    """One correctly formed sentence stating `value` for the fact `item`, written as a person
+    would say it."""
+    measured = hdsg._format_measurement(value)
+    if str(item.get("fact_id")) in _SECTOR_PLACES:
+        wording = _SECTOR_STATE_WORDING.get(str(item.get("state") or "").upper(), "is {value}")
+        return f"{_place_phrase(item)} {wording.format(value=measured)}."
+    return f"{_place_phrase(item)} is {measured} away."
 
 
 def declaration_example(prompt_packet: Mapping[str, Any], fact_packet: Mapping[str, Any]) -> str:
@@ -1522,7 +1560,14 @@ def _as_sentence(text: str) -> str:
         return stripped
     if stripped[-1] not in ".!?":
         stripped += "."
+    # Every sentence starts with a capital letter, not only the first. Run SD-P-01 of 18 December
+    # 2026 released "... 2.17 metres. the right sector is 1.40 metres." A full stop inside a number
+    # is followed by a digit rather than a space, so "2.17" is never split.
+    stripped = _SENTENCE_START_RE.sub(lambda match: match.group(1) + match.group(2).upper(), stripped)
     return stripped[0].upper() + stripped[1:]
+
+
+_SENTENCE_START_RE = re.compile(r"([.!?]\s+)([a-z])")
 
 
 def build_composed_release(
