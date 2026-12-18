@@ -1735,6 +1735,27 @@ def main():
                 pass
 
             keys = keyboard.snapshot()
+
+            def record_press(control_id: str, input_method: str, outcome: str,
+                             detail: Optional[str] = None, **extra) -> None:
+                """Records one press of a control, whether or not it changed anything.
+
+                Accepted presses already leave a trace in the event they start, but a refused or
+                redundant press left none, so a run could not show whether a control was pressed
+                and refused or never pressed (CR-D-01_r01, 18 December 2026). The record changes
+                nothing the walker decides.
+                """
+                record("control_input", {
+                    "control_id": control_id,
+                    "input_method": input_method,
+                    "outcome": outcome,
+                    "detail": detail,
+                    "active_intent": active_intent,
+                    "ticket_id": current_ticket_id,
+                    "interaction_state": (latest_authority or {}).get("interaction_state"),
+                    **extra,
+                })
+
             with mouse_lock:
                 mouse_more_detail = bool(mouse_events["more_detail"])
                 mouse_reassess = bool(mouse_events["reassess"])
@@ -1770,12 +1791,20 @@ def main():
                             browser_questions.append(text[:200])
 
             if keys.quit_requested or browser_quit:
+                record_press("QUIT", "ONSCREEN_CONTROL" if browser_quit else "KEYBOARD_SHORTCUT",
+                             "ACCEPTED")
                 break
-            if (mouse_choice in {"LEFT", "RIGHT"} and latest_authority is not None
-                    and latest_authority.get("interaction_state") == "AWAITING_SECTOR_CHOICE"
-                    and mouse_choice in latest_authority.get("selection_options", [])):
-                previous_selected_sector = str(mouse_choice)
+            if mouse_choice in {"LEFT", "RIGHT"}:
+                if (latest_authority is not None
+                        and latest_authority.get("interaction_state") == "AWAITING_SECTOR_CHOICE"
+                        and mouse_choice in latest_authority.get("selection_options", [])):
+                    previous_selected_sector = str(mouse_choice)
+                    record_press(f"CHOOSE_{mouse_choice}", "ONSCREEN_CONTROL", "ACCEPTED")
+                else:
+                    record_press(f"CHOOSE_{mouse_choice}", "ONSCREEN_CONTROL", "IGNORED",
+                                 "No side choice was being offered.")
             mapped_intent: Optional[str] = None
+            intent_method = "KEYBOARD_SHORTCUT"
             if keys.last_press_ms != last_key_event_ms:
                 last_key_event_ms = keys.last_press_ms
                 mapped_intent = {
@@ -1785,10 +1814,15 @@ def main():
                     "backward": "BACKWARD",
                     "idle": "NONE",
                 }[keys.last_edge_dir]
+                if browser_intent is not None:
+                    record_press(f"INTENT_{browser_intent}", "ONSCREEN_CONTROL", "IGNORED",
+                                 "A key press in the same cycle took precedence.")
             elif browser_intent is not None:
                 mapped_intent = browser_intent
+                intent_method = "ONSCREEN_CONTROL"
 
             if mapped_intent is not None:
+                previous_intent = active_intent
                 # Every intent change resets the confirmed guidance state, so the next inference
                 # tick is treated as a fresh T1 intent expression rather than compared against
                 # the signature confirmed under the previous intent.
@@ -1801,12 +1835,18 @@ def main():
                     held_explanation_packet = None
                 if mapped_intent == "NONE":
                     publish_idle_release()
+                record_press(f"INTENT_{mapped_intent}", intent_method, "ACCEPTED",
+                             None if previous_intent != active_intent
+                             else "Same direction chosen again; a new request was started.",
+                             previous_intent=previous_intent)
 
             more_detail_requested = bool(keys.more_detail_edge or mouse_more_detail)
+            more_detail_method = "ONSCREEN_CONTROL" if mouse_more_detail else "KEYBOARD_SHORTCUT"
             if more_detail_requested:
                 if reassessment_inflight or pending_reassessment:
                     ui_notice = "More detail is unavailable while reassessment is active."
                     ui_notice_until = time.monotonic() + 2.0
+                    record_press("MORE_DETAIL", more_detail_method, "REFUSED", ui_notice)
                     continue
                 # Built from the live pipeline state (latest_authority, latest_sector_facts,
                 # latest_observation_id), which updates on every inference tick regardless of
@@ -1822,6 +1862,7 @@ def main():
                 if pipeline_stale:
                     ui_notice = "Current information is too old. Select Reassess."
                     ui_notice_until = time.monotonic() + 3.0
+                    record_press("MORE_DETAIL", more_detail_method, "REFUSED", ui_notice)
                 elif more_detail_signature is not None and more_detail_signature == latest_material_signature:
                     # The scene has not moved enough since the last time it was elaborated:
                     # answer from what is already on screen rather than asking the model again.
@@ -1833,6 +1874,7 @@ def main():
                         "Already showing the detailed description for the current scene."
                     )
                     ui_notice_until = time.monotonic() + 2.0
+                    record_press("MORE_DETAIL", more_detail_method, "REFUSED", ui_notice)
                 else:
                     packet = create_fact_packet(
                         "MORE_DETAIL", "MORE_DETAIL", "USER_REQUESTED", latest_observation_id,
@@ -1844,12 +1886,16 @@ def main():
                     more_detail_signature = latest_material_signature
                     ui_notice = "More detail requested."
                     ui_notice_until = time.monotonic() + 2.0
+                    record_press("MORE_DETAIL", more_detail_method, "ACCEPTED",
+                                 subject_event_id=packet["identity"]["event_id"])
 
             reassess_requested = bool(keys.reassess_edge or mouse_reassess)
             if reassess_requested:
+                reassess_method = "ONSCREEN_CONTROL" if mouse_reassess else "KEYBOARD_SHORTCUT"
                 if reassessment_inflight or pending_reassessment or time.monotonic() < reassessment_cooldown_until:
                     ui_notice = "Reassessment is already active or cooling down."
                     ui_notice_until = time.monotonic() + 2.0
+                    record_press("REASSESS", reassess_method, "REFUSED", ui_notice)
                 else:
                     pending_reassessment = True
                     pending_reassessment_input_method = (
@@ -1858,6 +1904,9 @@ def main():
                     reassessment_inflight = True
                     ui_notice = "Reassessment requested."
                     ui_notice_until = time.monotonic() + 2.0
+                    record_press("REASSESS", reassess_method, "ACCEPTED",
+                                 None if not reorientation_required
+                                 else "After a turnaround: the hold starts.")
                     if reorientation_required:
                         stabilising = True
                         stable_count = 0
