@@ -189,9 +189,17 @@ def compare_pair(relation: str, original: Mapping[str, Any], changed: Mapping[st
 
 
 def check_supersession(telemetry_path: Path) -> dict:
-    """Test 6: no explanation of an older event is displayed over the guidance of a newer one."""
-    current_signature = None
-    displayed, withheld, violations = 0, 0, []
+    """Test 6: no explanation is displayed after a safety-relevant change has superseded it.
+
+    A displayed automatic release violates the test when `hdsg.explanation_superseded` holds between
+    the Full Fact Packet it explains and the latest automatic Full Fact Packet. Until 18 December
+    2026 any difference in the guidance signature counted, which matched the runtime of that time;
+    the runtime now holds an explanation across changes that are not safety-relevant, and the test
+    follows it. A release whose packet is not in the archive is judged on the signature alone.
+    """
+    packets: dict[Any, dict] = {}
+    current: Optional[dict] = None
+    displayed, withheld, held, violations = 0, 0, 0, []
     with open(telemetry_path, encoding="utf-8") as handle:
         for line in handle:
             if not line.strip():
@@ -199,20 +207,36 @@ def check_supersession(telemetry_path: Path) -> dict:
             envelope = json.loads(line)
             kind, record = envelope.get("record_type"), envelope.get("record") or {}
             if kind == "full_fact_packet":
-                interaction = record.get("interaction") or {}
-                if interaction.get("request_id") == "AUTO_GUIDANCE":
-                    current_signature = interaction.get("current_guidance_signature")
+                packets[(record.get("identity") or {}).get("event_id")] = record
+                if (record.get("interaction") or {}).get("request_id") == "AUTO_GUIDANCE":
+                    current = record
             elif kind == "stale_release_not_displayed":
                 withheld += 1
+            elif kind == "release_not_displayed_explanation_held":
+                held += 1
             elif kind == "authoritative_release":
-                if (record.get("identity") or {}).get("request_id") != "AUTO_GUIDANCE":
+                identity = record.get("identity") or {}
+                if identity.get("request_id") != "AUTO_GUIDANCE":
                     continue
                 displayed += 1
-                signature = (record.get("verification") or {}).get("guidance_signature")
-                if current_signature is not None and signature != current_signature:
-                    violations.append({"release_id": (record.get("identity") or {}).get("release_id"),
-                                       "event_id": (record.get("identity") or {}).get("event_id")})
-    return {"test": 6, "displayed": displayed, "withheld_as_stale": withheld, "violations": violations}
+                if current is None:
+                    continue
+                explained = packets.get(identity.get("event_id"))
+                if explained is None:
+                    signature = (record.get("verification") or {}).get("guidance_signature")
+                    violated = signature != (current.get("interaction") or {}).get(
+                        "current_guidance_signature")
+                else:
+                    latest = dict(current.get("deterministic") or {})
+                    latest["_measurement_state"] = (current.get("observation") or {}).get(
+                        "measurement_state")
+                    violated = hdsg.explanation_superseded(
+                        explained, latest, (current.get("identity") or {}).get("ticket_id"))
+                if violated:
+                    violations.append({"release_id": identity.get("release_id"),
+                                       "event_id": identity.get("event_id")})
+    return {"test": 6, "displayed": displayed, "withheld_as_stale": withheld,
+            "withheld_explanation_held": held, "violations": violations}
 
 
 def test_archive(telemetry_path: Path) -> dict:

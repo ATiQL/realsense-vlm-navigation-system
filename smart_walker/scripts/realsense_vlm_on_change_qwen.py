@@ -979,6 +979,13 @@ def main():
     })
 
     latest_release: Optional[dict] = None
+    # The Full Fact Packet of the automatic explanation on display, when it carries model-authored
+    # wording that the gate accepted. While no safety-relevant change has occurred since it was
+    # requested (`hdsg.explanation_superseded`), a later automatic event records its deterministic
+    # release without displaying it, so the accepted explanation stays on screen. Until 18 December
+    # 2026 every new event replaced it, and a distant object whose movement label flickered removed
+    # an accepted caption within seconds.
+    held_explanation_packet: Optional[dict] = None
     active_request_key: Optional[tuple[str, str, str]] = None
     generation_inflight = False
     generation_request_id: Optional[str] = None
@@ -1059,7 +1066,7 @@ def main():
 
     def generation_worker():
         nonlocal generation_inflight, generation_request_id, queued_request_id
-        nonlocal reassessment_inflight, reassessment_cooldown_until
+        nonlocal reassessment_inflight, reassessment_cooldown_until, held_explanation_packet
         while not stop_evt.is_set():
             try:
                 request = generation_q.get(timeout=0.05)
@@ -1141,6 +1148,10 @@ def main():
             ))
             if still_active:
                 publish_release(release)
+                if (fact_packet["interaction"]["request_id"] == "AUTO_GUIDANCE"
+                        and release["verification"]["release_mode"] == "VLM_ACCEPTED"):
+                    with state_lock:
+                        held_explanation_packet = fact_packet
             else:
                 record("stale_release_not_displayed", release)
             if fact_packet["interaction"]["request_id"] == "REASSESS":
@@ -1749,6 +1760,8 @@ def main():
                 confirmed_signature = None
                 confirmed_authority = None
                 more_detail_signature = None
+                with state_lock:
+                    held_explanation_packet = None
                 if mapped_intent == "NONE":
                     publish_idle_release()
 
@@ -2108,6 +2121,13 @@ def main():
                         confirmed_authority = json.loads(json.dumps(signature_authority))
                         pending_signature = material_signature
                         pending_since = now
+                        with state_lock:
+                            held = held_explanation_packet
+                        keep_explanation = held is not None and not hdsg.explanation_superseded(
+                            held, signature_authority, current_ticket_id)
+                        if not keep_explanation:
+                            with state_lock:
+                                held_explanation_packet = None
                         if is_escalation:
                             enqueue_request(packet, inference.color.copy())
                         else:
@@ -2115,7 +2135,10 @@ def main():
                             release = hdsg.build_release(
                                 packet, {}, release_id=allocate("release", "release"),
                             )
-                            publish_release(release)
+                            if keep_explanation:
+                                record("release_not_displayed_explanation_held", release)
+                            else:
+                                publish_release(release)
 
             if web_ui is not None and display_color is not None:
                 # The browser receives the unannotated frame on one channel and the structured

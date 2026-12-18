@@ -175,6 +175,39 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual((3, 1, 1), (result["displayed"], result["withheld_as_stale"],
                                      len(result["violations"])))
 
+    @staticmethod
+    def guidance_event(event_id, signature, decision="PROCEED", ticket="t1"):
+        packet = ArchiveTests.guidance(signature)
+        packet["identity"]["event_id"] = event_id
+        packet["identity"]["ticket_id"] = ticket
+        packet["deterministic"]["motion_decision"] = decision
+        packet.setdefault("observation", {})["measurement_state"] = "VALID"
+        return packet
+
+    def test_an_explanation_held_across_a_change_that_is_not_safety_relevant_is_no_violation(self):
+        """The signature changed (a moving-object label) but the decision did not."""
+        explained = self.release("A")
+        explained["identity"]["event_id"] = "e1"
+        log = self.write_log([
+            ("full_fact_packet", self.guidance_event("e1", "A")),
+            ("full_fact_packet", self.guidance_event("e2", "B")),
+            ("release_not_displayed_explanation_held", self.release("B")),
+            ("authoritative_release", explained),
+        ])
+        result = metamorphic.check_supersession(log)
+        self.assertEqual((1, 1, 0), (result["displayed"], result["withheld_explanation_held"],
+                                     len(result["violations"])))
+
+    def test_an_explanation_displayed_after_the_decision_changed_is_a_violation(self):
+        explained = self.release("A")
+        explained["identity"]["event_id"] = "e1"
+        log = self.write_log([
+            ("full_fact_packet", self.guidance_event("e1", "A")),
+            ("full_fact_packet", self.guidance_event("e2", "B", decision="STOP")),
+            ("authoritative_release", explained),
+        ])
+        self.assertEqual(1, len(metamorphic.check_supersession(log)["violations"]))
+
     def test_both_tools_read_a_recorded_run(self):
         log = self.write_log([("full_fact_packet", redirect_event()), ("run_header", {})])
         self.assertEqual({causal.CAUSE_CONFIRMED: 1}, causal.test_archive(log)["counts"])
