@@ -2439,6 +2439,35 @@ class ConstraintUnavailable(Exception):
     """The approved generation constraint could not be supplied with the request."""
 
 
+class GenerationCancelled(Exception):
+    """A reply was cut off while being written, because a newer event had made it stale."""
+
+
+def cancels_inflight_explanation(
+    inflight_packet: Optional[Mapping[str, Any]],
+    new_request_id: str,
+    current_authority: Optional[Mapping[str, Any]],
+    current_ticket_id: Optional[str],
+) -> bool:
+    """Whether a newly queued request cuts off the automatic explanation being written.
+
+    The model writes one reply at a time. Until 19 December 2026 a reply being written always ran
+    to its end, and a newer request waited behind it. In T10-narrow_r02 a "Slow down" explanation
+    took 28.6 s to write, the walker stopped 2 s into it, and the Stop's explanation waited 27 s
+    behind a reply that was then discarded as stale.
+
+    A reply is cut off only when both requests are automatic guidance and the reply would be
+    discarded anyway under `explanation_superseded`. The outcome for the person is therefore the
+    same as before, reached without waiting for the old reply to finish. An answer to More detail or
+    Reassess is never cut off, since the person asked for it.
+    """
+    if inflight_packet is None or new_request_id != "AUTO_GUIDANCE":
+        return False
+    if inflight_packet.get("interaction", {}).get("request_id") != "AUTO_GUIDANCE":
+        return False
+    return explanation_superseded(inflight_packet, current_authority, current_ticket_id)
+
+
 def generation_failure_code(error: Exception) -> str:
     """Maps generation failures to the stable release-gate catalogue.
 
@@ -2465,6 +2494,9 @@ def generation_failure_code(error: Exception) -> str:
         return "RG_GENERATION_TIMEOUT"
     if isinstance(error, ConstraintUnavailable):
         return "RG_CONSTRAINT_FAILURE"
+    if isinstance(error, GenerationCancelled):
+        # A reply is cut off only when it has already become stale.
+        return "RG_STALE_CANDIDATE"
     return "RG_MODEL_UNAVAILABLE"
 
 

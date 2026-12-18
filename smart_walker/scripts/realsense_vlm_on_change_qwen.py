@@ -372,7 +372,8 @@ def _call_vlm_with_fallbacks(endpoint: str, base_img: np.ndarray, args, *,
                              system: Optional[str] = None, unconstrained: bool = False,
                              max_tokens: int,
                              grammar: Optional[str] = None,
-                             timeout_s: Optional[float] = None) -> tuple[str, dict]:
+                             timeout_s: Optional[float] = None,
+                             cancel=None) -> tuple[str, dict]:
     """Try multiple encodings/sizes when server says 'failed to process image'.
 
     Returns the reply and a description of the attempt that produced it, in the shape the prompt
@@ -407,6 +408,7 @@ def _call_vlm_with_fallbacks(endpoint: str, base_img: np.ndarray, args, *,
                 endpoint, payload,
                 timeout=float(timeout_s if timeout_s
                               else getattr(args, "vlm_timeout_s", 20.0)),
+                cancel=cancel,
             )
             # A line announcing the encoding the server accepted stood here until 25 August 2026,
             # behind `if desc != ''`. `desc` is built as "<format>/q<quality>" and is never empty,
@@ -437,15 +439,21 @@ def _call_vlm_with_fallbacks(endpoint: str, base_img: np.ndarray, args, *,
 _VLM_SESSION = requests.Session()
 
 
-def call_vlm(endpoint: str, payload: dict, timeout: int | tuple = 45) -> str:
+def call_vlm(endpoint: str, payload: dict, timeout: int | tuple = 45, cancel=None) -> str:
     """Sends one request to the model server and returns the reply text.
 
     A timeout is re-raised as `hdsg.GenerationTimeout` so that the release records it as one by the
     type of the failure. The server's own message is still carried, for the log, but no longer
     decides the reason code: it used to, and an out-of-memory error whose advice mentioned a
     `--timeout` flag was recorded as a timeout.
+
+    `cancel` is an event that cuts the reply off while it is being written. When it is given the
+    reply is received as a stream, so the request can be abandoned between pieces; closing the
+    connection makes llama.cpp stop generating. The text returned is the same text either way.
     """
     url = endpoint.rstrip('/') + '/v1/chat/completions'
+    if cancel is not None:
+        return _call_vlm_streamed(url, payload, timeout, cancel)
     try:
         r = _VLM_SESSION.post(url, json=payload, timeout=timeout)
     except requests.exceptions.Timeout as error:
@@ -455,6 +463,45 @@ def call_vlm(endpoint: str, payload: dict, timeout: int | tuple = 45) -> str:
             f"VLM request failed: {r.status_code} {r.text[:200]}")
     j = r.json()
     return j["choices"][0]["message"]["content"]
+
+
+def _call_vlm_streamed(url: str, payload: dict, timeout, cancel) -> str:
+    """Receives the reply piece by piece and stops when `cancel` is set.
+
+    A streamed request's read timeout applies between pieces rather than to the whole reply, so the
+    whole-reply limit the non-streamed call had is kept as a deadline checked on every piece.
+    """
+    limit = float(timeout[1] if isinstance(timeout, tuple) else timeout)
+    deadline = time.monotonic() + limit
+    try:
+        r = _VLM_SESSION.post(url, json=dict(payload, stream=True), timeout=timeout, stream=True)
+    except requests.exceptions.Timeout as error:
+        raise hdsg.GenerationTimeout(f"the model server did not answer in time: {error}") from error
+    if r.status_code >= 400:
+        raise RuntimeError(
+            f"VLM request failed: {r.status_code} {r.text[:200]}")
+    pieces: list[str] = []
+    try:
+        for line in r.iter_lines(decode_unicode=True):
+            if cancel.is_set():
+                raise hdsg.GenerationCancelled("a newer event made this reply stale")
+            if time.monotonic() > deadline:
+                raise hdsg.GenerationTimeout(
+                    f"the model server did not finish within {limit:.0f} s")
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[len("data:"):].strip()
+            if data == "[DONE]":
+                break
+            choice = json.loads(data)["choices"][0]
+            pieces.append((choice.get("delta") or {}).get("content") or "")
+            if choice.get("finish_reason"):
+                break
+    except requests.exceptions.Timeout as error:
+        raise hdsg.GenerationTimeout(f"the model server did not answer in time: {error}") from error
+    finally:
+        r.close()
+    return "".join(pieces)
 
 
 def _wrap_text(text: str, width: int = 70):
@@ -1013,6 +1060,10 @@ def main():
     active_request_key: Optional[tuple[str, str, str]] = None
     generation_inflight = False
     generation_request_id: Optional[str] = None
+    # The Fact Packet of the reply being written and the event that cuts it off, so that a newer
+    # automatic event can stop a reply that has become stale rather than wait for it to finish.
+    inflight_packet: Optional[dict] = None
+    inflight_cancel = None
     queued_request_id: Optional[str] = None
     reassessment_inflight = False
     reassessment_cooldown_until = 0.0
@@ -1031,8 +1082,8 @@ def main():
         record(record_type, release)
 
     def generate_candidate(fact_packet: dict, prompt_packet: dict, image,
-                           fixed_instruction: str) -> tuple[Optional[dict], list[str],
-                                                            Optional[str], list[dict]]:
+                           fixed_instruction: str, cancel=None) -> tuple[Optional[dict], list[str],
+                                                                         Optional[str], list[dict]]:
         """Runs one generation and gates the caption it returns.
 
         Returns the candidate, its reason codes, the raw reply and the scored assertions. Both call
@@ -1056,6 +1107,7 @@ def main():
                 grammar=caption_grammar_text,
                 max_tokens=args.caption_max_tokens,
                 timeout_s=args.caption_timeout_s,
+                cancel=cancel,
             )
             prompt_packet["image"]["transform"].update(sent_transform)
             candidate, codes = hdsg_composed.parse_caption_candidate(raw_response)
@@ -1078,6 +1130,9 @@ def main():
                     # accepted caption, so nothing on screen indicates a rejection occurred.
                     print(f"[hdsg] caption rejected {gate_codes}: "
                           f"{str(candidate.get('caption'))[:160]}")
+        except hdsg.GenerationCancelled:
+            print("[hdsg] reply cut off: a newer event made it stale")
+            return None, ["RG_STALE_CANDIDATE"], raw_response, scored
         except Exception as error:
             print(f"[hdsg] constrained generation failed: {error}")
             return None, [hdsg.generation_failure_code(error)], raw_response, scored
@@ -1098,6 +1153,7 @@ def main():
     def generation_worker():
         nonlocal generation_inflight, generation_request_id, queued_request_id
         nonlocal reassessment_inflight, reassessment_cooldown_until, held_explanation_packet
+        nonlocal inflight_packet, inflight_cancel
         while not stop_evt.is_set():
             try:
                 request = generation_q.get(timeout=0.05)
@@ -1105,9 +1161,12 @@ def main():
                 continue
             fact_packet = request["fact_packet"]
             request_id = fact_packet["interaction"]["request_id"]
+            cancel = threading.Event()
             with state_lock:
                 generation_inflight = True
                 generation_request_id = request_id
+                inflight_packet = fact_packet
+                inflight_cancel = cancel
                 if queued_request_id == request_id:
                     queued_request_id = None
             prompt_packet = request["prompt_packet"]
@@ -1120,7 +1179,7 @@ def main():
             catalogue_entry = request_catalogue["requests"][fact_packet["interaction"]["request_id"]]
             candidate, failure_codes, raw_response, scored_assertions = generate_candidate(
                 fact_packet, prompt_packet, request["image"],
-                str(catalogue_entry["fixed_instruction"]),
+                str(catalogue_entry["fixed_instruction"]), cancel=cancel,
             )
             responded_ms = hdsg.monotonic_time_ms()
             # Recorded here rather than when the request was queued, so that `image.transform`
@@ -1194,6 +1253,8 @@ def main():
             with state_lock:
                 generation_inflight = False
                 generation_request_id = None
+                inflight_packet = None
+                inflight_cancel = None
 
     threading.Thread(target=generation_worker, daemon=True).start()
 
@@ -1502,7 +1563,20 @@ def main():
             active_request_key = request_key
             if request_id == "REASSESS":
                 latest_reassess_event_seq = event_sequence(fact_packet)
+            cut_off = None
+            if inflight_cancel is not None and not inflight_cancel.is_set() \
+                    and hdsg.cancels_inflight_explanation(
+                        inflight_packet, request_id, confirmed_authority, current_ticket_id):
+                inflight_cancel.set()
+                cut_off = inflight_packet
         record("full_fact_packet", fact_packet)
+        if cut_off is not None:
+            record("generation_cancelled", {
+                "cancelled_event_id": cut_off["identity"]["event_id"],
+                "cancelled_motion_decision": cut_off["deterministic"]["motion_decision"],
+                "for_event_id": fact_packet["identity"]["event_id"],
+                "for_motion_decision": fact_packet["deterministic"]["motion_decision"],
+            })
 
         immediate = hdsg.build_release(
             fact_packet,
