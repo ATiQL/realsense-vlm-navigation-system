@@ -1057,6 +1057,15 @@ def determine_authority(
                     # named it because it walks the whole packet; the guidance caption reads this
                     # list and so had nothing to name it with.
                     action_ids = [intended_binding_fact, "condition:no_clear_sector"]
+                elif sectors.get(intended.lower(), {}).get("clearance_m") is not None:
+                    # Where depth alone blocks the intended sector, its measurement is named the
+                    # same way. Until 18 December 2026 the condition stood alone whenever the
+                    # detector named nothing, so a box 0.55 metres ahead that the detector could
+                    # not label reached the model as the single fact "no clear sector", with no
+                    # measurement. The model had nothing to state, wrote "No distance can be
+                    # measured" and repeated itself to the token limit, and the deterministic
+                    # sentence named only the widest side, never the reason for the stop.
+                    action_ids = [intended_fact, "condition:no_clear_sector"]
                 rules.append({
                     "fact_id": "condition:no_clear_sector",
                     "rule_id": "sector.no_clear_alternative",
@@ -1848,6 +1857,58 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
     state = deterministic["interaction_state"]
     substitutions: list[dict] = []
 
+    # One sentence per fact, written by one renderer for both lists.
+    #
+    # The two lists had a renderer each until 25 August 2026 and they disagreed in two ways. The
+    # scene list chose between two wordings with a single condition, `"has limited clearance at"` if
+    # the status was CONSTRAINED and `"is blocked at"` otherwise, and there are four statuses: a
+    # sector measured at 2.90 m and reading CLEAR was announced as blocked at 2.90 m. That is a false
+    # statement about a measurement, and it needs no object to reach it, the whole-frame caution rule
+    # firing below 0.50 depth coverage while a sector strip stays valid down to 0.05, so any coverage
+    # between the two gives a caution advisory over three clear strips. The scene list also skipped
+    # anything that was not a sector, so where an object was the scene fact, which is what the
+    # binding records when the object side dominates, the walker named nothing at all.
+    def clause(fact_id: str) -> Optional[str]:
+        fact = _fact_from_packet(fact_packet, fact_id)
+        if not fact:
+            return None
+        if fact_id.startswith("object:"):
+            label = fact.get("canonical_label") or fact.get("raw_label") or "object"
+            bearing = str(fact.get("bearing") or "CENTRE").lower()
+            bearing_text = "in the centre" if bearing == "centre" else f"on the {bearing}"
+            distance = fact.get("distance_m")
+            if distance is None:
+                return object_sentence(label, "is detected", bearing_text)
+            formatted = _format_measurement(distance)
+            substitutions.append({
+                "measurement_id": f"m:object:{fact_id.split(':', 1)[1]}:distance",
+                "formatted_value": formatted})
+            return object_sentence(label, "is detected", bearing_text, formatted)
+        if not fact_id.startswith("sector:"):
+            return None
+        name = fact_id.split(":", 1)[1]
+        value = fact.get("clearance_m")
+        if value is None:
+            return no_free_space_text(name)
+        formatted = _format_measurement(value)
+        template = SECTOR_STATE_PREDICATES.get(str(fact.get("status")))
+        predicate = None if template is None else template.format(value=formatted)
+        if predicate is None:
+            # Unreachable today, and kept as a crash guard rather than as behaviour.
+            # `sectors_from_lane_state` forces `clearance_m` to None whenever the status is not one
+            # of the three above, so the `value is None` return catches every such sector before it
+            # arrives here. Two mutations of this branch therefore survive the suite, which is
+            # recorded rather than covered by a test asserting an impossible input.
+            #
+            # It is a `.get` and not a subscript because the alternative failure is a KeyError
+            # raised while building the sentence the person is about to hear, and a status added
+            # later would find this before it found a crash.
+            return no_free_space_text(name)
+        substitutions.append({"measurement_id": f"m:sector:{name}:clearance",
+                              "formatted_value": formatted})
+        return f"{sector_place(name).capitalize()} {predicate}."
+
+
     if state == "REORIENTATION_REQUIRED":
         return "The area behind the walker has not been observed.", action_ids, scene_ids, substitutions
     if state == "POST_REORIENTATION_STABILISING":
@@ -1904,14 +1965,31 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
         valid = [(name, sector["clearance_m"]) for name, sector in fact_packet["sectors"].items()
                  if sector.get("clearance_m") is not None]
         if valid:
+            # The reason for the stop is stated first: the object or the sector that blocks the
+            # intended direction, with its own measurement, from the same renderer as every other
+            # clause. Until 18 December 2026 this sentence named only the widest sector, so a stop
+            # for a box 0.55 metres ahead read "No direction is currently clear. The most open is
+            # the left side, open for only 1.75 metres." and never said what was ahead.
+            cause_id = next((item for item in action_ids if item != "condition:no_clear_sector"),
+                            None)
+            cause_text = clause(cause_id) if cause_id is not None else None
+            cause = f"{cause_text} " if cause_text else ""
+            cause_place = (cause_id.split(":", 1)[1]
+                           if cause_text and cause_id.startswith("sector:") else None)
             # Ties settle on the sector order rather than on dictionary order, so the same scene
             # names the same sector on every run.
             widest = max(valid, key=lambda item: (item[1], -SECTORS.index(item[0].upper())))
             value = widest[1]
+            if widest[0] == cause_place:
+                # The sector already stated as the cause is also the widest, so naming it twice
+                # would repeat the same number.
+                return (f"{cause}No direction is currently clear.", action_ids, scene_ids,
+                        substitutions)
             substitutions.append({"measurement_id": f"m:sector:{widest[0]}:clearance",
                                   "formatted_value": _format_measurement(value)})
-            return (f"No direction is currently clear. The most open is {sector_place(widest[0])}, "
-                    f"open for only {_format_measurement(value)}."), action_ids, scene_ids, substitutions
+            text = (f"{cause}No direction is currently clear. The most open is "
+                    f"{sector_place(widest[0])}, open for only {_format_measurement(value)}.")
+            return text, action_ids, scene_ids, substitutions
         # No strip measured, so there is no clearance to state. Where an object bound the decision it
         # is named first with its own distance, and the absence is then stated against it.
         blocking_id = next((item for item in action_ids if item.startswith("object:")), None)
@@ -1931,57 +2009,6 @@ def _fallback_reason(fact_packet: Mapping[str, Any]) -> tuple[str, list[str], li
             return (f"{sentence} {no_free_space_around_object_text(label)}",
                     action_ids, scene_ids, substitutions)
         return NO_FREE_SPACE_MEASUREMENT_TEXT, action_ids, scene_ids, substitutions
-
-    # One sentence per fact, written by one renderer for both lists.
-    #
-    # The two lists had a renderer each until 25 August 2026 and they disagreed in two ways. The
-    # scene list chose between two wordings with a single condition, `"has limited clearance at"` if
-    # the status was CONSTRAINED and `"is blocked at"` otherwise, and there are four statuses: a
-    # sector measured at 2.90 m and reading CLEAR was announced as blocked at 2.90 m. That is a false
-    # statement about a measurement, and it needs no object to reach it, the whole-frame caution rule
-    # firing below 0.50 depth coverage while a sector strip stays valid down to 0.05, so any coverage
-    # between the two gives a caution advisory over three clear strips. The scene list also skipped
-    # anything that was not a sector, so where an object was the scene fact, which is what the
-    # binding records when the object side dominates, the walker named nothing at all.
-    def clause(fact_id: str) -> Optional[str]:
-        fact = _fact_from_packet(fact_packet, fact_id)
-        if not fact:
-            return None
-        if fact_id.startswith("object:"):
-            label = fact.get("canonical_label") or fact.get("raw_label") or "object"
-            bearing = str(fact.get("bearing") or "CENTRE").lower()
-            bearing_text = "in the centre" if bearing == "centre" else f"on the {bearing}"
-            distance = fact.get("distance_m")
-            if distance is None:
-                return object_sentence(label, "is detected", bearing_text)
-            formatted = _format_measurement(distance)
-            substitutions.append({
-                "measurement_id": f"m:object:{fact_id.split(':', 1)[1]}:distance",
-                "formatted_value": formatted})
-            return object_sentence(label, "is detected", bearing_text, formatted)
-        if not fact_id.startswith("sector:"):
-            return None
-        name = fact_id.split(":", 1)[1]
-        value = fact.get("clearance_m")
-        if value is None:
-            return no_free_space_text(name)
-        formatted = _format_measurement(value)
-        template = SECTOR_STATE_PREDICATES.get(str(fact.get("status")))
-        predicate = None if template is None else template.format(value=formatted)
-        if predicate is None:
-            # Unreachable today, and kept as a crash guard rather than as behaviour.
-            # `sectors_from_lane_state` forces `clearance_m` to None whenever the status is not one
-            # of the three above, so the `value is None` return catches every such sector before it
-            # arrives here. Two mutations of this branch therefore survive the suite, which is
-            # recorded rather than covered by a test asserting an impossible input.
-            #
-            # It is a `.get` and not a subscript because the alternative failure is a KeyError
-            # raised while building the sentence the person is about to hear, and a status added
-            # later would find this before it found a crash.
-            return no_free_space_text(name)
-        substitutions.append({"measurement_id": f"m:sector:{name}:clearance",
-                              "formatted_value": formatted})
-        return f"{sector_place(name).capitalize()} {predicate}."
 
     reason_parts = [text for text in (clause(fact_id) for fact_id in action_ids) if text]
     if deterministic.get("scene_fact_required"):

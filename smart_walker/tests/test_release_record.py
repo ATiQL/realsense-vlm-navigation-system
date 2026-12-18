@@ -237,8 +237,11 @@ class EvidenceTests(unittest.TestCase):
         packet, prompt = event(intent="FORWARD",
                                lane=sectors(0.50, 0.40, 0.50, ("BLOCKED",) * 3))
         release = hdsg.build_release(packet, prompt, release_id="release_1")
-        self.assertEqual("m:sector:left:clearance",
-                         release["evidence"]["measurement_substitutions"][0]["measurement_id"])
+        # The blocked path ahead is stated first as the cause of the stop; the widest of the two
+        # equal sides follows, and the tie settles on the left.
+        self.assertEqual(["m:sector:centre:clearance", "m:sector:left:clearance"],
+                         [item["measurement_id"]
+                          for item in release["evidence"]["measurement_substitutions"]])
 
     def test_a_binding_is_empty_only_where_no_intent_was_expressed(self):
         for name, _packet, release in self.releases():

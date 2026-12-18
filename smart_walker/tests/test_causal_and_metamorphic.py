@@ -74,8 +74,17 @@ class CausalTests(unittest.TestCase):
     def test_decisions_without_a_measured_cause_are_not_tested(self):
         for packet in (support.fact_packet(intent="NONE", lane=lane(2.5, 2.5, 2.5)),
                        support.fact_packet(intent="BACKWARD", lane=lane(2.5, 2.5, 2.5)),
-                       support.fact_packet(intent="FORWARD", lane=lane(0.5, 0.5, 0.5))):
+                       support.fact_packet(intent="FORWARD", lane=lane(0.5, None, 0.5))):
             self.assertEqual(causal.NOT_TESTED, causal.causal_test(packet)["outcome"])
+
+    def test_a_stop_for_a_blocked_path_ahead_names_and_tests_that_measurement(self):
+        """From 18 December 2026 a stop with no open side names the path ahead when depth alone
+        blocks it. Before then the stop was bound only to the condition, which has no measurement,
+        so the test had nothing to vary and reported NOT_TESTED."""
+        packet = support.fact_packet(intent="FORWARD", lane=lane(0.5, 0.5, 0.5))
+        self.assertEqual(["sector:centre", "condition:no_clear_sector"],
+                         packet["deterministic"]["action_binding"]["accepted_fact_ids"])
+        self.assertEqual(causal.CAUSE_CONFIRMED, causal.causal_test(packet)["outcome"])
 
     def test_a_decision_the_policy_does_not_reproduce_is_not_tested(self):
         packet = redirect_event()
