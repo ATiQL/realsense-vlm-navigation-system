@@ -43,12 +43,12 @@
     {
       "record_schema": "hdsg.fact_packet.v2",
       "path": "hdsg.fact_packet.v2.schema.json",
-      "sha256": "43e45781eb5724c4096e8a1fc2ab895476300f24a7503972c98ba85b98bb0f54"
+      "sha256": "abfdf4527c6d058c661ad81ee9113c88d5990b144fa1bef6483daa8e6e14e76b"
     },
     {
       "record_schema": "hdsg.prompt_packet.v2",
       "path": "hdsg.prompt_packet.v2.schema.json",
-      "sha256": "5f0dd47ed2f06dfe3f2f36dfda67086ff856fcb6c54c3984e219ccfd05d1a6be"
+      "sha256": "2bc1c800eb7d5f37c10364e3b7531796a4749585588b1557ebe612882f4ccb7b"
     },
     {
       "record_schema": "hdsg.vlm_caption.v1",

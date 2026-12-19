@@ -168,7 +168,7 @@
         },
         "source_pointer": {
           "type": "string",
-          "pattern": "^/(objects/[0-9]+/distance_m|sectors/(left|centre|right)/clearance_m)$"
+          "pattern": "^/(objects/[0-9]+/distance_m|sectors/(left|centre|right)/clearance_m|opening/width_m)$"
         }
       }
     },
@@ -382,6 +382,7 @@
             "MID",
             "FAR",
             "PRESENT",
+            "MOVING",
             "ACTIVE",
             "UNKNOWN"
           ]
@@ -448,10 +449,12 @@
                 "pattern": "^sector:(left|centre|right)$"
               },
               "state": {
+                "_note": "UNKNOWN was added on 19 December 2026. A sector whose strip carried too little depth is offered with this state and no measurement; one such record was in the laboratory archive (SD-P-06_r01) and failed the schema.",
                 "enum": [
                   "CLEAR",
                   "CONSTRAINED",
-                  "BLOCKED"
+                  "BLOCKED",
+                  "UNKNOWN"
                 ]
               },
               "bearing": {
@@ -462,9 +465,27 @@
               },
               "motion_state": {
                 "type": "null"
-              },
-              "measurement": {
-                "type": "object"
+              }
+            },
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "measurement": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "measurement": {
+                  "type": "object"
+                }
               }
             }
           }
@@ -489,6 +510,7 @@
                   "MID",
                   "FAR",
                   "PRESENT",
+                  "MOVING",
                   "UNKNOWN"
                 ]
               },
@@ -541,7 +563,23 @@
                 "type": "null"
               },
               "measurement": {
-                "type": "null"
+                "_note": "A measurement on a condition was added on 19 December 2026: the too-narrow opening carries its width since b9bff18, and two laboratory records (T10-narrow_r04) failed the schema before this.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measurement_id": {
+                        "const": "m:opening:ahead:width"
+                      },
+                      "source_pointer": {
+                        "const": "/opening/width_m"
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
