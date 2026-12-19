@@ -179,6 +179,35 @@ def coverage(packet: Mapping[str, Any], release: Mapping[str, Any]) -> str:
     return "COVERED" if any(m in stated for m in measured) else "MISSING"
 
 
+def reason_available(release: Mapping[str, Any]) -> bool:
+    """Reason availability: the completed release contains reason text, whatever its content."""
+    return bool(((release.get("content") or {}).get("reason_text") or "").strip())
+
+
+INTENDED_SECTOR = {"FORWARD": "CENTRE", "LEFT": "LEFT", "RIGHT": "RIGHT"}
+
+
+def redirect_complete(packet: Mapping[str, Any], release: Mapping[str, Any]) -> Optional[bool]:
+    """Redirect record completeness for one release, or None when it is not a REDIRECT.
+
+    The release is complete when its authoritative fields identify both the selected alternative
+    (a selected sector) and the unavailable intended sector. The intended sector is identified
+    either by its own sector fact or by an object fact whose bearing is that sector, since a person
+    or obstacle in the intended direction is the recorded reason for leaving it. The check reads
+    record fields only; it does not assess the sentence.
+    """
+    authority = release.get("authority") or {}
+    if authority.get("motion_decision") != "REDIRECT":
+        return None
+    intended = INTENDED_SECTOR.get((packet.get("interaction") or {}).get("intent"))
+    if intended is None or not authority.get("selected_sector"):
+        return False
+    bound = set((release.get("evidence") or {}).get("action_binding_fact_ids") or [])
+    bearings = {o.get("fact_id"): o.get("bearing") for o in packet.get("objects") or []}
+    return f"sector:{intended.lower()}" in bound or \
+        any(bearings.get(fact) == intended for fact in bound)
+
+
 def generation(records: list[tuple[str, dict]]) -> dict:
     """Counts the path from a generation request to a published explanation."""
     prompts = [r for k, r in records if k == "restricted_prompt_packet"]
@@ -233,6 +262,9 @@ def evaluate_run(path: Path, validators: Mapping[str, Any], min_valid_fraction: 
     cover_divergent: collections.Counter = collections.Counter()
     missing: list[dict] = []
     release_modes: collections.Counter = collections.Counter()
+    reasons: collections.Counter = collections.Counter()
+    reasons_divergent: collections.Counter = collections.Counter()
+    redirects: collections.Counter = collections.Counter()
     for kind, release in records:
         if kind != "authoritative_release":
             continue
@@ -244,8 +276,16 @@ def evaluate_run(path: Path, validators: Mapping[str, Any], min_valid_fraction: 
             continue
         result = coverage(packet, release)
         cover[f"{source}:{result}"] += 1
-        if classify(packet, disagreeing).startswith("DIVERGENCE"):
+        divergent = classify(packet, disagreeing).startswith("DIVERGENCE")
+        if divergent:
             cover_divergent[f"{source}:{result}"] += 1
+        available = "REASON" if reason_available(release) else "NO_REASON"
+        reasons[f"{source}:{available}"] += 1
+        if divergent:
+            reasons_divergent[f"{source}:{available}"] += 1
+        complete = redirect_complete(packet, release)
+        if complete is not None:
+            redirects[f"{source}:{'COMPLETE' if complete else 'INCOMPLETE'}"] += 1
         if result == "MISSING":
             missing.append({"event_id": packet["identity"]["event_id"], "source": source,
                             "binding": packet["deterministic"]["action_binding"]["accepted_fact_ids"],
@@ -285,6 +325,9 @@ def evaluate_run(path: Path, validators: Mapping[str, Any], min_valid_fraction: 
         "coverage": dict(cover),
         "coverage_divergent": dict(cover_divergent),
         "coverage_missing": missing,
+        "reason_availability": dict(reasons),
+        "reason_availability_divergent": dict(reasons_divergent),
+        "redirect_completeness": dict(redirects),
         "diagnostics": dict(diagnostics),
         "contribution": contribution["summary"],
     }
@@ -303,6 +346,9 @@ def totals(runs: list[dict]) -> dict:
     populations: dict = {}
     cover: dict = {}
     cover_div: dict = {}
+    reasons: dict = {}
+    reasons_div: dict = {}
+    redirects: dict = {}
     modes: dict = {}
     outcome: dict = {}
     codes: dict = {}
@@ -319,6 +365,9 @@ def totals(runs: list[dict]) -> dict:
         add(populations, run["populations"])
         add(cover, run["coverage"])
         add(cover_div, run["coverage_divergent"])
+        add(reasons, run["reason_availability"])
+        add(reasons_div, run["reason_availability_divergent"])
+        add(redirects, run["redirect_completeness"])
         add(modes, run["release_modes"])
         add(outcome, run["generation"]["outcome"])
         add(codes, run["generation"]["reason_codes"])
@@ -360,6 +409,9 @@ def totals(runs: list[dict]) -> dict:
         "release_modes": modes,
         "coverage": cover,
         "coverage_divergent": cover_div,
+        "reason_availability": reasons,
+        "reason_availability_divergent": reasons_div,
+        "redirect_completeness": redirects,
         "diagnostics": diagnostics,
     })
     return out
