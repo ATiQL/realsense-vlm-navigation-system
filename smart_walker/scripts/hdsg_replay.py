@@ -28,10 +28,12 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 
 try:
     from . import hdsg_baselines as baselines
+    from . import hdsg_causal as causal
     from . import hdsg_recording as recording
     from . import hdsg_runtime as hdsg
 except ImportError:  # invoked as a plain script rather than as part of the package
     import hdsg_baselines as baselines  # type: ignore
+    import hdsg_causal as causal  # type: ignore
     import hdsg_recording as recording  # type: ignore
     import hdsg_runtime as hdsg  # type: ignore
 
@@ -118,20 +120,12 @@ def oracle_disagreements(packets: list[dict]) -> list[dict]:
     disagreements: list[dict] = []
     for packet in packets:
         deterministic = packet.get("deterministic") or {}
-        thresholds = (packet.get("configuration") or {}).get("thresholds_m") or {}
         try:
-            recomputed = hdsg.determine_authority(
-                (packet.get("interaction") or {}).get("intent"),
-                deterministic.get("object_advisory"),
-                packet["sectors"],
-                objects=packet.get("objects") or [],
-                previous_selected_sector=(
-                    (packet.get("interaction") or {}).get("previous_selected_sector")
-                ),
-                sector_choice_tolerance_m=float(
-                    thresholds.get("sector_choice_tolerance", 0.10)
-                ),
-            )
+            # The recomputation is the one the causal test uses, so it applies each run's recorded
+            # thresholds and opening. Until 19 December 2026 this call passed only the sector tie
+            # tolerance, and so judged the 0.70 m runs by the 1.00 m stop distance and could not
+            # reproduce the too-narrow stops: five false warnings over the laboratory runs.
+            recomputed = causal.decide(packet)
         except Exception as error:  # a packet the current runtime cannot even read is a disagreement
             disagreements.append({
                 "event_id": (packet.get("identity") or {}).get("event_id"),
