@@ -12,6 +12,7 @@ import unittest
 
 import support  # noqa: F401
 from support import event, sectors
+from scripts import hdsg_causal as causal  # noqa: E402
 from scripts import hdsg_decision_check as check  # noqa: E402
 
 NARROW = {"width_m": 0.72, "min_width_m": 0.73, "lookahead_m": 1.5, "too_narrow": True,
@@ -30,6 +31,20 @@ class ATooNarrowOpening(unittest.TestCase):
         packet, _ = event(lane=SIDES_CONSTRAINED, opening=NARROW, response_mode="AUTOMATIC")
         packet["opening"] = dict(NARROW, width_m=0.90, too_narrow=False)
         self.assertIsNotNone(check.check_packet(packet, 0.5))
+
+
+class TheCausalTestReproducesTheStop(unittest.TestCase):
+    """The causal test re-applies the policy; it left the three too-narrow stops untested until
+    it passed the recorded opening to the policy."""
+
+    def test_the_stop_is_reproduced(self):
+        packet, _ = event(lane=SIDES_CONSTRAINED, opening=NARROW, response_mode="AUTOMATIC")
+        self.assertEqual(causal.recorded_tuple(packet), causal.action_tuple(causal.decide(packet)))
+
+    def test_its_binding_fact_is_a_condition(self):
+        packet, _ = event(lane=SIDES_CONSTRAINED, opening=NARROW, response_mode="AUTOMATIC")
+        self.assertEqual("the binding fact is a condition, not a measurement",
+                         causal.causal_test(packet)["detail"])
 
 
 class TheHoldAfterTurningRound(unittest.TestCase):

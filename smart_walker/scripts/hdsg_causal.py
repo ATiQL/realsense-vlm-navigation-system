@@ -71,6 +71,10 @@ def decide(packet: Mapping[str, Any]) -> dict:
         object_caution_below_m=float(thresholds.get("object_caution_below", hdsg.OBJECT_CAUTION_BELOW_M)),
         hazard_stop_at_or_below_m=float(
             thresholds.get("hazard_stop_at_or_below", hdsg.HAZARD_STOP_AT_OR_BELOW_M)),
+        # The opening measured for the observation, recorded since 7f96e7a. Without it the three
+        # recorded too-narrow stops (T10-narrow_r01, T10-narrow_r04, T8_r01) could not be
+        # reproduced and were left untested (found 19 December 2026).
+        opening=packet.get("opening"),
     )
 
 
