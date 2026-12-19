@@ -25,6 +25,25 @@ the caution distance or when less than the configured share of the measured band
 depth, and SAFE otherwise. The sector assessment is SAFE when all three combined sectors are CLEAR,
 STOP when none is, and CAUTION otherwise. The share of valid depth is not recorded in the Full Fact
 Packet, so `check_archive` takes it from the configuration file.
+
+Two rules were added on 19 December 2026, after the first check of the laboratory recordings found
+five decisions that the walker took correctly and this module could not reproduce, because neither
+it nor Table 3-5 stated them:
+
+- An opening ahead narrower than the walker needs makes the centre sector BLOCKED, unless the centre
+  is already UNKNOWN (Section 4.4, the opening-width check). The packet records the measured opening
+  and whether it was too narrow, so the rule is applied from that record. Three recorded stops
+  (T10-narrow_r01, T10-narrow_r04, T8_r01) rest on it.
+- After a backward request, the user turns the walker and selects Reassess. The decision for that
+  request is STOP with no sector and the state POST_REORIENTATION_STABILISING, and it is held until
+  the new view has been steady for the configured number of observations (Section 4.7.3). Only the
+  first decision of the hold is a separate event in the record, so the check covers that decision;
+  the end of the hold depends on a run of observations that the packets do not record. Two recorded
+  turnarounds (SD-P-06_r01, CR-D-01_r01) contain it.
+
+Both are applied in `check_packet` rather than in `expected_decision`, which keeps the exhaustive
+comparison with the runtime's `determine_authority` unchanged: that function does not apply the
+hold, which the walker loop applies over successive observations.
 """
 from __future__ import annotations
 
@@ -161,10 +180,17 @@ def check_packet(packet: Mapping[str, Any], min_valid_depth_fraction: float) -> 
     sectors = packet.get("sectors") or {}
     objects = packet.get("objects") or []
     statuses = combined_statuses(sectors, objects, thresholds)
+    opening = packet.get("opening") or {}
+    if opening.get("too_narrow") and statuses["CENTRE"] != "UNKNOWN":
+        statuses["CENTRE"] = "BLOCKED"
     clearances = {name: (sectors.get(name.lower()) or {}).get("clearance_m") or 0.0 for name in SECTORS}
-    decision = expected_decision(interaction.get("intent"), statuses, clearances,
-                                 interaction.get("previous_selected_sector"),
-                                 float(thresholds.get("sector_choice_tolerance", 0.10)))
+    intent = str(interaction.get("intent") or "NONE").upper()
+    if intent == "BACKWARD" and interaction.get("request_id") == "REASSESS":
+        decision = ("STOP", "NONE", "POST_REORIENTATION_STABILISING")
+    else:
+        decision = expected_decision(interaction.get("intent"), statuses, clearances,
+                                     interaction.get("previous_selected_sector"),
+                                     float(thresholds.get("sector_choice_tolerance", 0.10)))
     object_advisory = expected_object_advisory(
         objects, (packet.get("observation") or {}).get("depth_valid_fraction"), thresholds,
         min_valid_depth_fraction)
